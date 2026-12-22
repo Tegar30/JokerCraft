@@ -7,19 +7,31 @@ import sys
 from pathlib import Path
 
 
-def _register_android_jce_aes(offline_server_mod) -> str:
+def _register_android_jce_aes(offline_server_mod, bridge_cls=None) -> str:
     """Bind javax.crypto AES/CBC/NoPadding bridge using offline_server's KEY and IV."""
-    from java import jclass  # type: ignore
+    if bridge_cls is None:
+        from java import jclass  # type: ignore
 
-    bridge_cls = jclass("dev.localbridge.launcher.crypto.AndroidAesBridge")
+        bridge_cls = jclass("dev.localbridge.launcher.crypto.AndroidAesBridge")
+
     key_bytes = bytes(offline_server_mod.KEY)
     iv_bytes = bytes(offline_server_mod.IV)
 
     def _decrypt(data: bytes) -> bytes:
-        return bytes(bridge_cls.decrypt(data, key_bytes, iv_bytes))
+        raw = bytes(data)
+        if len(raw) % 16 != 0:
+            raise ValueError("AES/CBC/NoPadding requires a multiple of 16 bytes")
+        if not raw:
+            return b""
+        return bytes(bridge_cls.decrypt(raw, key_bytes, iv_bytes))
 
     def _encrypt(data: bytes) -> bytes:
-        return bytes(bridge_cls.encrypt(data, key_bytes, iv_bytes))
+        raw = bytes(data)
+        if len(raw) % 16 != 0:
+            raise ValueError("AES/CBC/NoPadding requires a multiple of 16 bytes")
+        if not raw:
+            return b""
+        return bytes(bridge_cls.encrypt(raw, key_bytes, iv_bytes))
 
     offline_server_mod.register_aes_cbc_backend(
         _decrypt,

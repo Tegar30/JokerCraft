@@ -3,6 +3,7 @@ package dev.localbridge.launcher.crypto
 import android.os.Build
 import android.util.Base64
 import java.security.KeyFactory
+import java.security.NoSuchAlgorithmException
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 
@@ -12,6 +13,20 @@ import java.security.spec.X509EncodedKeySpec
  */
 object Ed25519Verifier {
     fun isEnabled(publicKeyEncoded: String?): Boolean = !publicKeyEncoded.isNullOrBlank()
+
+    fun isRuntimeSupported(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return false
+        }
+        return try {
+            Signature.getInstance("Ed25519")
+            true
+        } catch (_: NoSuchAlgorithmException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     fun verifyOrSkip(
         payload: ByteArray,
@@ -26,7 +41,7 @@ object Ed25519Verifier {
         if (sigText.isEmpty()) {
             return false
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        if (!isRuntimeSupported()) {
             return false
         }
         return try {
@@ -38,6 +53,8 @@ object Ed25519Verifier {
             verifier.initVerify(publicKey)
             verifier.update(payload)
             verifier.verify(sigBytes)
+        } catch (_: NoSuchAlgorithmException) {
+            false
         } catch (_: Exception) {
             false
         }

@@ -44,6 +44,14 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Run Python bridge unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Install Android SDK 35 & Build Tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

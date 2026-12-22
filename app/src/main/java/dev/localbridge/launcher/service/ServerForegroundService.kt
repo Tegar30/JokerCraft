@@ -42,12 +42,13 @@ class ServerForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START, null -> {
+                val intentPin = intent?.getStringExtra(EXTRA_ADMIN_PIN)
                 startAsForeground()
                 acquireWakeLock()
                 executor.execute {
-                    bootPythonServer()
+                    bootPythonServer(intentPin)
                 }
-                return START_STICKY
+                return START_NOT_STICKY
             }
             else -> return START_NOT_STICKY
         }
@@ -136,7 +137,7 @@ class ServerForegroundService : Service() {
         }
     }
 
-    private fun bootPythonServer() {
+    private fun bootPythonServer(intentPin: String? = null) {
         if (isStopping) return
         val codeDir = File(filesDir, "server_code/active")
         val dataDir = File(filesDir, "user_data")
@@ -154,7 +155,9 @@ class ServerForegroundService : Service() {
             }
             val py = Python.getInstance()
             val bridge = py.getModule("launcher_bridge")
-            val pin = LauncherPrefs(this).getOrCreateAdminPin()
+            val pin = intentPin?.takeIf { it.length == 6 && it.all { ch -> ch in '0'..'9' } }
+                ?: LauncherPrefs(this).readAdminPinFromFileOnly()
+                ?: ""
             val resultJson = bridge.callAttr(
                 "start_embedded_server",
                 codeDir.absolutePath,
@@ -203,6 +206,16 @@ class ServerForegroundService : Service() {
         }
     }
 
+    override fun onTimeout(startId: Int) {
+        appendServiceLog(File(filesDir, "user_data"), "FGS_TIMEOUT(startId=$startId)")
+        stopServerAndTerminateProcess()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        appendServiceLog(File(filesDir, "user_data"), "FGS_TIMEOUT(startId=$startId, fgsType=$fgsType)")
+        stopServerAndTerminateProcess()
+    }
+
     override fun onDestroy() {
         releaseWakeLock()
         executor.shutdownNow()
@@ -212,13 +225,17 @@ class ServerForegroundService : Service() {
     companion object {
         const val ACTION_START = "dev.localbridge.launcher.action.START"
         const val ACTION_STOP = "dev.localbridge.launcher.action.STOP"
+        const val EXTRA_ADMIN_PIN = "dev.localbridge.launcher.extra.ADMIN_PIN"
         private const val CHANNEL_ID = "local_server_channel"
         private const val NOTIFICATION_ID = 4101
         private const val WAKE_LOCK_TAG = "LocalServerLauncher::ServerWakeLock"
 
-        fun start(context: Context) {
+        fun start(context: Context, adminPin: String? = null) {
             val intent = Intent(context, ServerForegroundService::class.java).apply {
                 action = ACTION_START
+                if (!adminPin.isNullOrBlank()) {
+                    putExtra(EXTRA_ADMIN_PIN, adminPin)
+                }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

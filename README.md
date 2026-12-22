@@ -16,7 +16,7 @@ Android Foreground Service + Chaquopy launcher untuk menjalankan server lokal Py
 ## Build APK lewat GitHub Actions
 1. Push repositori ini ke repositori **GitHub Private** baru.
 2. Buka tab **Actions** -> pilih workflow **Build Launcher APK** -> klik **Run workflow** (atau otomatis berjalan saat `push` ke `main`/`master`).
-3. Secara default workflow membangun `assembleDebug`. Jika ingin `assembleRelease` bertanda tangan, tambahkan 4 Repository Secrets berikut:
+3. Secara default workflow membangun `assembleDebug`. Keempat secret keystore berikut bersifat **opsional** untuk build debug beta—jika belum diisi, workflow tetap sukses dan menghasilkan artifact debug APK (`local-server-launcher-apk`). Jika ingin `assembleRelease` bertanda tangan, tambahkan 4 Repository Secrets berikut:
    - `ANDROID_KEYSTORE_B64` (base64 file `.jks`)
    - `ANDROID_KEYSTORE_PASSWORD`
    - `ANDROID_KEY_ALIAS`

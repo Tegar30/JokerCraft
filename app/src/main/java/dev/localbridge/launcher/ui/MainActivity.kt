@@ -150,7 +150,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         tvActionMessage.text = "Menyalakan server di proses :server..."
-        ServerForegroundService.start(this)
+        ServerForegroundService.start(this, prefs.getOrCreateAdminPin())
         ioExecutor.execute {
             val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
             mainHandler.post {
@@ -180,7 +180,7 @@ class MainActivity : AppCompatActivity() {
                     tvActionMessage.text = "ZIP ${imported.metadata.bundleType} terpasang. Menyalakan server & cek port (10d)..."
                 }
 
-                ServerForegroundService.start(this)
+                ServerForegroundService.start(this, prefs.getOrCreateAdminPin())
                 val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
                 if (status.allUp) {
                     mainHandler.post {
@@ -192,7 +192,7 @@ class MainActivity : AppCompatActivity() {
                     waitUntilPortsDown(4000L)
                     val rolledBack = bundleManager.rollbackToPrevious()
                     if (rolledBack) {
-                        ServerForegroundService.start(this)
+                        ServerForegroundService.start(this, prefs.getOrCreateAdminPin())
                         PortProbe.waitForAllPorts(timeoutMs = 10_000L)
                     }
                     mainHandler.post {

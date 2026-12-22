@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import dev.localbridge.launcher.data.BundleMetadata
 import dev.localbridge.launcher.data.LauncherPrefs
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -39,13 +40,19 @@ class ZipBundleManager(
     }
 
     fun isActiveBundleValid(): Boolean {
-        return File(activeDir, "offline_server.py").isFile &&
-            File(activeDir, "static").isDirectory &&
-            File(activeDir, "decoded_tables").isDirectory
+        return isValidCompleteBundleDir(activeDir)
     }
 
     fun hasPreviousBundle(): Boolean {
-        return File(previousDir, "offline_server.py").isFile
+        return isValidCompleteBundleDir(previousDir)
+    }
+
+    private fun isValidCompleteBundleDir(dir: File): Boolean {
+        val tablesDir = File(dir, "decoded_tables")
+        return File(dir, "offline_server.py").isFile &&
+            File(dir, "static").isDirectory &&
+            tablesDir.isDirectory &&
+            (tablesDir.listFiles()?.isNotEmpty() == true)
     }
 
     fun importZipFromUri(uri: Uri): ImportResult {
@@ -114,9 +121,15 @@ class ZipBundleManager(
             )
         }
 
+        val stagingAppVersion = parseAppVersionFromConstants(stagingDir)
+        val minFullVersion = readLocalManifestMinFullVersion(stagingDir)
+        val currentMeta = prefs.getBundleMetadata()
+
         val bundleType: String
+        val resolvedFullVersion: String
         if (hasDecodedTables) {
             bundleType = "full"
+            resolvedFullVersion = stagingAppVersion
         } else {
             if (!isActiveBundleValid()) {
                 stagingDir.deleteRecursively()
@@ -124,13 +137,26 @@ class ZipBundleManager(
                     "Paket code_only membutuhkan paket full dasar (decoded_tables/) terpasang terlebih dahulu."
                 )
             }
+            val installedFullVersion = currentMeta?.fullVersion?.takeIf { it.isNotBlank() }
+                ?: parseAppVersionFromConstants(activeDir)
+            if (minFullVersion.isNotBlank() &&
+                installedFullVersion.isNotBlank() &&
+                installedFullVersion != minFullVersion
+            ) {
+                stagingDir.deleteRecursively()
+                throw IllegalStateException(
+                    "Paket code_only membutuhkan paket full versi $minFullVersion (terpasang: $installedFullVersion). Import ace_server_full_$minFullVersion.zip terlebih dahulu."
+                )
+            }
             bundleType = "code_only"
+            resolvedFullVersion = installedFullVersion
             copyNonCodeAssetsFromActiveToStaging()
         }
 
         val backupCreated = backupSaveIfPresent()
 
         val hadPrevious = activeDir.exists()
+        prefs.savePreviousBundleMetadata(currentMeta)
         if (previousDir.exists()) {
             previousDir.deleteRecursively()
         }
@@ -149,6 +175,9 @@ class ZipBundleManager(
             fileName = displayName,
             sha256 = shaHex,
             installedAtEpochMs = System.currentTimeMillis(),
+            appVersion = stagingAppVersion,
+            fullVersion = resolvedFullVersion,
+            minFullVersion = minFullVersion,
         )
         prefs.saveBundleMetadata(meta)
         return ImportResult(meta, backupCreated, hadPrevious)
@@ -167,6 +196,13 @@ class ZipBundleManager(
             true
         }
         failedDir.deleteRecursively()
+        if (restored) {
+            val prevMeta = prefs.getPreviousBundleMetadata()
+            if (prevMeta != null) {
+                prefs.saveBundleMetadata(prevMeta)
+            }
+            prefs.savePreviousBundleMetadata(null)
+        }
         return restored
     }
 
@@ -176,14 +212,49 @@ class ZipBundleManager(
         if (activeTables.isDirectory) {
             activeTables.copyRecursively(targetTables, overwrite = false)
         }
+        val preserveExtensions = setOf(".json", ".bin", ".db", ".dat")
         activeDir.listFiles()?.forEach { child ->
-            if (child.isFile && (child.name.endsWith(".json") || child.name.endsWith(".bin"))) {
+            if (child.isFile && preserveExtensions.any { child.name.endsWith(it, ignoreCase = true) }) {
                 val dst = File(stagingDir, child.name)
                 if (!dst.exists()) {
                     child.copyTo(dst, overwrite = false)
                 }
             }
         }
+    }
+
+    private fun parseAppVersionFromConstants(dir: File): String {
+        val constantsFile = File(dir, "constants.py")
+        if (!constantsFile.isFile) return ""
+        return try {
+            val text = constantsFile.readText(Charsets.UTF_8)
+            val match = Regex("""APP_VERSION\s*=\s*["']([^"']+)["']""").find(text)
+            match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun readLocalManifestMinFullVersion(stagingDir: File): String {
+        val candidates = listOf(
+            File(stagingDir, "manifest.json"),
+            File(activeDir, "manifest.json"),
+            File(context.filesDir, "ota_manifest.json"),
+        )
+        for (candidate in candidates) {
+            if (!candidate.isFile) continue
+            try {
+                val obj = JSONObject(candidate.readText(Charsets.UTF_8))
+                val direct = obj.optString("min_full_version", "").trim()
+                if (direct.isNotEmpty()) return direct
+                val codeOnly = obj.optJSONObject("channels")?.optJSONObject("code_only")
+                    ?: obj.optJSONObject("code_only")
+                val nested = codeOnly?.optString("min_full_version", "")?.trim().orEmpty()
+                if (nested.isNotEmpty()) return nested
+            } catch (_: Exception) {
+            }
+        }
+        return ""
     }
 
     private fun backupSaveIfPresent(): Boolean {

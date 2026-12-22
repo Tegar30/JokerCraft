@@ -1,0 +1,120 @@
+"""Unit tests for launcher_bridge.py using a pure-Python mock AndroidAesBridge."""
+from __future__ import annotations
+
+import pathlib
+import sys
+import unittest
+
+PYTHON_SRC = pathlib.Path(__file__).resolve().parents[1] / "app" / "src" / "main" / "python"
+if str(PYTHON_SRC) not in sys.path:
+    sys.path.insert(0, str(PYTHON_SRC))
+
+import launcher_bridge  # noqa: E402
+
+
+class _MockAndroidAesBridge:
+    """Mimics AndroidAesBridge (Java byte[] -> bytearray) with reversible 16-byte CBC transform."""
+
+    @staticmethod
+    def _validate(data: bytes, key: bytes, iv: bytes) -> None:
+        if len(key) != 16:
+            raise ValueError(f"AES-128 key must be 16 bytes, got {len(key)}")
+        if len(iv) != 16:
+            raise ValueError(f"AES-CBC IV must be 16 bytes, got {len(iv)}")
+        if len(data) % 16 != 0:
+            raise ValueError("AES/CBC/NoPadding requires a multiple of 16 bytes")
+
+    @classmethod
+    def encrypt(cls, data: bytes, key: bytes, iv: bytes) -> bytearray:
+        cls._validate(data, key, iv)
+        if not data:
+            return bytearray()
+        out = bytearray()
+        prev = iv
+        for off in range(0, len(data), 16):
+            block = data[off : off + 16]
+            xored = bytes(a ^ b for a, b in zip(block, prev))
+            cipher_block = bytes((b ^ k ^ 0xA5) for b, k in zip(xored, key))
+            out.extend(cipher_block)
+            prev = cipher_block
+        return out
+
+    @classmethod
+    def decrypt(cls, data: bytes, key: bytes, iv: bytes) -> bytearray:
+        cls._validate(data, key, iv)
+        if not data:
+            return bytearray()
+        out = bytearray()
+        prev = iv
+        for off in range(0, len(data), 16):
+            cipher_block = data[off : off + 16]
+            xored = bytes((b ^ k ^ 0xA5) for b, k in zip(cipher_block, key))
+            plain_block = bytes(a ^ b for a, b in zip(xored, prev))
+            out.extend(plain_block)
+            prev = cipher_block
+        return out
+
+
+class _MockOfflineServer:
+    KEY = bytes.fromhex("7d793037a0760186574b0282f2f435e7")
+    IV = bytes(16)
+
+    def __init__(self) -> None:
+        self.decrypt_fn = None
+        self.encrypt_fn = None
+        self.backend_name = "none"
+
+    def register_aes_cbc_backend(self, decrypt_fn, encrypt_fn, name: str = "custom") -> None:
+        self.decrypt_fn = decrypt_fn
+        self.encrypt_fn = encrypt_fn
+        self.backend_name = name
+
+    def get_crypto_backend_name(self) -> str:
+        return self.backend_name
+
+
+class LauncherBridgeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.mock_server = _MockOfflineServer()
+        self.backend_name = launcher_bridge._register_android_jce_aes(
+            self.mock_server,
+            bridge_cls=_MockAndroidAesBridge,
+        )
+
+    def test_registers_android_jce_backend_name(self) -> None:
+        self.assertEqual(self.backend_name, "android_jce")
+        self.assertIsNotNone(self.mock_server.encrypt_fn)
+        self.assertIsNotNone(self.mock_server.decrypt_fn)
+
+    def test_roundtrip_32_bytes_returns_pure_bytes(self) -> None:
+        plaintext = b"0123456789abcdefFEDCBA9876543210"
+        self.assertEqual(len(plaintext), 32)
+
+        encrypted = self.mock_server.encrypt_fn(plaintext)
+        self.assertIs(type(encrypted), bytes)
+        self.assertEqual(len(encrypted), 32)
+        self.assertNotEqual(encrypted, plaintext)
+
+        decrypted = self.mock_server.decrypt_fn(encrypted)
+        self.assertIs(type(decrypted), bytes)
+        self.assertEqual(decrypted, plaintext)
+
+    def test_empty_bytes_returns_pure_bytes(self) -> None:
+        enc = self.mock_server.encrypt_fn(b"")
+        dec = self.mock_server.decrypt_fn(b"")
+        self.assertIs(type(enc), bytes)
+        self.assertIs(type(dec), bytes)
+        self.assertEqual(enc, b"")
+        self.assertEqual(dec, b"")
+
+    def test_non_multiple_of_16_raises_value_error(self) -> None:
+        for bad_len in (15, 17):
+            payload = b"x" * bad_len
+            with self.assertRaises(ValueError):
+                self.mock_server.encrypt_fn(payload)
+            with self.assertRaises(ValueError):
+                self.mock_server.decrypt_fn(payload)
+
+
+if __name__ == "__main__":
+    unittest.main()
