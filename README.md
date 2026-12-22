@@ -66,3 +66,8 @@ The GitHub Release tag `patch-assets-1313937131` stores `logic_offline.unity3d`,
 1. Generate a new offline patch matching the updated official `logic.unity3d`.
 2. Upload the new patch to a new asset release tag.
 3. Update the size/SHA-256 constants in `app/src/main/java/dev/localbridge/launcher/game/BundleAccessBackend.kt` and the download tag/SHA-256 in `.github/workflows/build-apk.yml`.
+
+## Support
+Support is optional and voluntary to help cover development time, Android device testing, and ongoing Launcher maintenance: [https://ko-fi.com/satanblessu](https://ko-fi.com/satanblessu).
+
+Donations are strictly voluntary and do not provide exclusive builds, custom or private patches, or game assets.
