@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootScrollView"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/surface_bg"
+    android:background="@color/bg_base"
     android:clipToPadding="false"
     android:fillViewport="true">
 
@@ -35,7 +36,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:background="@color/card_bg"
+            android:background="@drawable/bg_card"
             android:elevation="1dp"
             android:orientation="vertical"
             android:padding="14dp">
@@ -82,7 +83,10 @@
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Copy PIN" />
+                    android:text="Copy PIN"
+                    android:textColor="@color/accent_primary_light"
+                    app:strokeColor="@color/border_subtle"
+                    app:strokeWidth="1dp" />
             </LinearLayout>
 
             <LinearLayout
@@ -97,16 +101,19 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Start Server" />
+                    android:text="Start Server"
+                    android:textColor="@color/text_primary"
+                    app:backgroundTint="@color/accent_primary" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnStopServer"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="Stop Server" />
+                    android:text="Stop Server"
+                    android:textColor="@color/text_primary"
+                    app:backgroundTint="@color/accent_red" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
@@ -115,14 +122,18 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Open Admin UI (127.0.0.1:8080)" />
+                android:text="Open Admin UI (127.0.0.1:8080)"
+                android:textColor="@color/accent_primary_light"
+                app:backgroundTint="@color/bg_surface_alt"
+                app:strokeColor="@color/border_subtle"
+                app:strokeWidth="1dp" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:background="@color/card_bg"
+            android:background="@drawable/bg_card"
             android:elevation="1dp"
             android:orientation="vertical"
             android:padding="14dp">
@@ -140,7 +151,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="Import ZIP (Full / Code Only)" />
+                android:text="Import ZIP (Full / Code Only)"
+                android:textColor="@color/text_primary"
+                app:backgroundTint="@color/accent_primary" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -155,7 +168,10 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Unrestricted Battery" />
+                    android:text="Unrestricted Battery"
+                    android:textColor="@color/text_primary"
+                    app:strokeColor="@color/border_subtle"
+                    app:strokeWidth="1dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnViewLogs"
@@ -164,7 +180,10 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="View Log (dbg.log)" />
+                    android:text="View Log (dbg.log)"
+                    android:textColor="@color/text_primary"
+                    app:strokeColor="@color/border_subtle"
+                    app:strokeWidth="1dp" />
             </LinearLayout>
 
             <TextView
@@ -181,7 +200,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:background="@color/card_bg"
+            android:background="@drawable/bg_card"
             android:elevation="1dp"
             android:orientation="vertical"
             android:padding="14dp">
@@ -234,7 +253,10 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Request Shizuku Permission" />
+                    android:text="Request Shizuku Permission"
+                    android:textColor="@color/accent_blue"
+                    app:strokeColor="@color/accent_blue"
+                    app:strokeWidth="1dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBackupLogic"
@@ -242,7 +264,9 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="Backup Original" />
+                    android:text="Backup Original"
+                    android:textColor="@color/text_primary"
+                    app:backgroundTint="@color/accent_primary" />
             </LinearLayout>
 
             <LinearLayout
@@ -258,7 +282,11 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Enable Offline Mode" />
+                    android:text="Enable Offline Mode"
+                    android:textColor="@color/accent_green_text"
+                    app:backgroundTint="@color/accent_green_bg"
+                    app:strokeColor="@color/accent_green"
+                    app:strokeWidth="1dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRestoreLogic"
@@ -267,7 +295,10 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="Restore Original" />
+                    android:text="Restore Original"
+                    android:textColor="@color/accent_yellow"
+                    app:strokeColor="@color/accent_yellow"
+                    app:strokeWidth="1dp" />
             </LinearLayout>
 
             <TextView
@@ -284,7 +315,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:background="@color/card_bg"
+            android:background="@drawable/bg_card"
             android:elevation="1dp"
             android:orientation="vertical"
             android:padding="14dp">
@@ -302,12 +333,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:backgroundTint="@color/text_secondary"
+                android:background="@drawable/bg_input"
                 android:hint="Custom Manifest URL (https://...)"
                 android:inputType="textUri"
                 android:singleLine="true"
                 android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_secondary"
+                android:textColorHint="@color/text_muted"
                 android:textSize="13sp" />
 
             <EditText
@@ -315,12 +346,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:backgroundTint="@color/text_secondary"
+                android:background="@drawable/bg_input"
                 android:hint="Ed25519 Public Key Base64/Hex (empty = disabled)"
                 android:inputType="textVisiblePassword"
                 android:singleLine="true"
                 android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_secondary"
+                android:textColorHint="@color/text_muted"
                 android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
@@ -329,7 +360,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Save OTA Configuration" />
+                android:text="Save OTA Configuration"
+                android:textColor="@color/accent_primary_light"
+                app:strokeColor="@color/border_subtle"
+                app:strokeWidth="1dp" />
         </LinearLayout>
 
     </LinearLayout>
