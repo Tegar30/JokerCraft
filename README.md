@@ -1,4 +1,4 @@
-# Local Server Launcher (`0.5.0-beta`)
+# JokerCraft Launcher (`0.5.0-beta`)
 
 Android Foreground Service + Chaquopy launcher for running the local Python server on `127.0.0.1` (ports `3000`, `4000`, and Admin UI `8080`) in an isolated `:server` process, with Shizuku-based offline bundle management.
 
@@ -25,7 +25,7 @@ Server bundles (`ace_server_full_*.zip`, `ace_server_code_*.zip`) and game asset
 - **Game Version:** Official Play Store `com.vizta.wefly` `vCode 1313937131`.
 
 ### Server Setup
-1. Open **Local Server Launcher** and tap **Unrestricted Battery** to prevent OEM battery savers (Samsung, Xiaomi, Oppo, Vivo) from killing `:server`.
+1. Open **JokerCraft Launcher** and tap **Unrestricted Battery** to prevent OEM battery savers (Samsung, Xiaomi, Oppo, Vivo) from killing `:server`.
 2. Tap **Import ZIP (Full / Code Only)** and select `ace_server_full_<version>.zip` for initial setup (or `ace_server_code_<version>.zip` for code-only updates).
 3. Tap **Start Server** and wait until ports `3000: ON | 4000: ON | 8080: ON` appear.
 4. Tap **Open Admin UI (127.0.0.1:8080)** and use **Copy PIN** to sign in.

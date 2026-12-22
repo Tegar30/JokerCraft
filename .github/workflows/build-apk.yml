@@ -161,7 +161,7 @@ jobs:
               "$OUT_DIR/$ASSET_NAME" \
               "$OUT_DIR/SHA256SUMS.txt" \
               --repo "${{ github.repository }}" \
-              --title "Local Server Launcher $TAG" \
+              --title "JokerCraft Launcher $TAG" \
               --generate-notes \
               $PRERELEASE_FLAG
           fi
