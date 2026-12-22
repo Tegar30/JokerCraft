@@ -1,28 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Base & Surfaces -->
-    <color name="bg_base">#140F1F</color>
-    <color name="bg_surface">#1E172E</color>
-    <color name="bg_surface_alt">#281F3D</color>
-    <color name="border_subtle">#3A2F54</color>
+    <color name="bg_base">#110E19</color>
+    <color name="bg_surface">#1A1526</color>
+    <color name="bg_surface_alt">#241D35</color>
+    <color name="border_subtle">#2F2644</color>
 
     <!-- Text -->
-    <color name="text_primary">#F5F3F7</color>
-    <color name="text_secondary">#B6ABC7</color>
-    <color name="text_muted">#8B7E9E</color>
+    <color name="text_primary">#F4F1F8</color>
+    <color name="text_secondary">#A99EC0</color>
+    <color name="text_muted">#74698B</color>
 
     <!-- Brand Accents -->
-    <color name="accent_primary">#7A3FA1</color>
-    <color name="accent_primary_light">#A974D1</color>
+    <color name="accent_primary">#7E46AD</color>
+    <color name="accent_primary_light">#B182DB</color>
 
     <!-- Semantic Status & Action Accents -->
     <color name="accent_green">#2E9B3E</color>
-    <color name="accent_green_text">#4FD165</color>
-    <color name="accent_green_bg">#183622</color>
+    <color name="accent_green_text">#54D66B</color>
+    <color name="accent_green_bg">#16331F</color>
     <color name="accent_yellow">#F2B705</color>
-    <color name="accent_yellow_bg">#382B0E</color>
+    <color name="accent_yellow_bg">#36280B</color>
     <color name="accent_red">#C93B32</color>
-    <color name="accent_red_text">#EB5E55</color>
+    <color name="accent_red_text">#F06A62</color>
+    <color name="accent_red_bg">#36181A</color>
     <color name="accent_blue">#6CB4E4</color>
     <color name="accent_orange">#EB7A24</color>
 
