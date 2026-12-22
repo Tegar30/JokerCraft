@@ -26,15 +26,25 @@ import dev.localbridge.launcher.R
 import dev.localbridge.launcher.bundle.ZipBundleManager
 import dev.localbridge.launcher.crypto.Ed25519Verifier
 import dev.localbridge.launcher.data.LauncherPrefs
+import dev.localbridge.launcher.game.GameBundleActionResult
+import dev.localbridge.launcher.game.GameBundleManager
+import dev.localbridge.launcher.game.GameBundleSnapshot
+import dev.localbridge.launcher.game.LogicFileStatus
+import dev.localbridge.launcher.game.ShizukuStatus
 import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.net.PortsStatus
 import dev.localbridge.launcher.service.ServerForegroundService
+import rikka.shizuku.Shizuku
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
     private lateinit var prefs: LauncherPrefs
     private lateinit var bundleManager: ZipBundleManager
+    private lateinit var gameBundleManager: GameBundleManager
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -43,12 +53,44 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvPortsStatus: TextView
     private lateinit var tvPin: TextView
     private lateinit var tvActionMessage: TextView
+    private lateinit var tvShizukuStatus: TextView
+    private lateinit var tvLogicStatus: TextView
+    private lateinit var tvGameBackupInfo: TextView
+    private lateinit var tvGameActionMessage: TextView
     private lateinit var etManifestUrl: EditText
     private lateinit var etEd25519PubKey: EditText
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ -> }
+
+    private val legacyStoragePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { _ ->
+        refreshGameBundleStatusAsync()
+    }
+
+    private val shizukuPermissionListener =
+        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == SHIZUKU_PERM_REQUEST_CODE) {
+                mainHandler.post {
+                    tvGameActionMessage.text = if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                        "Izin Shizuku diberikan."
+                    } else {
+                        "Izin Shizuku ditolak."
+                    }
+                    refreshGameBundleStatusAsync()
+                }
+            }
+        }
+
+    private val shizukuBinderReceivedListener = Shizuku.OnBinderReceivedListener {
+        mainHandler.post { refreshGameBundleStatusAsync() }
+    }
+
+    private val shizukuBinderDeadListener = Shizuku.OnBinderDeadListener {
+        mainHandler.post { refreshGameBundleStatusAsync() }
+    }
 
     private val zipPickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -72,12 +114,17 @@ class MainActivity : AppCompatActivity() {
         prefs = LauncherPrefs(this)
         bundleManager = ZipBundleManager(this, prefs)
         bundleManager.ensureDirectories()
+        gameBundleManager = GameBundleManager(this)
 
         tvBundleInfo = findViewById(R.id.tvBundleInfo)
         tvServerStatus = findViewById(R.id.tvServerStatus)
         tvPortsStatus = findViewById(R.id.tvPortsStatus)
         tvPin = findViewById(R.id.tvPin)
         tvActionMessage = findViewById(R.id.tvActionMessage)
+        tvShizukuStatus = findViewById(R.id.tvShizukuStatus)
+        tvLogicStatus = findViewById(R.id.tvLogicStatus)
+        tvGameBackupInfo = findViewById(R.id.tvGameBackupInfo)
+        tvGameActionMessage = findViewById(R.id.tvGameActionMessage)
         etManifestUrl = findViewById(R.id.etManifestUrl)
         etEd25519PubKey = findViewById(R.id.etEd25519PubKey)
 
@@ -112,6 +159,30 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSaveOtaSettings).setOnClickListener {
             saveOtaSettings()
         }
+        findViewById<Button>(R.id.btnRequestShizuku).setOnClickListener {
+            requestGameAccessPermission()
+        }
+        findViewById<Button>(R.id.btnBackupLogic).setOnClickListener {
+            runGameBundleAction("Membuat cadangan asli logic.unity3d...") {
+                gameBundleManager.backupOriginal()
+            }
+        }
+        findViewById<Button>(R.id.btnPatchOffline).setOnClickListener {
+            runGameBundleAction("Memeriksa patch lokal...") {
+                gameBundleManager.applyOfflinePatch()
+            }
+        }
+        findViewById<Button>(R.id.btnRestoreLogic).setOnClickListener {
+            runGameBundleAction("Mengembalikan logic.unity3d asli...") {
+                gameBundleManager.restoreOriginal()
+            }
+        }
+
+        if (gameBundleManager.isShizukuMode()) {
+            Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+            Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceivedListener)
+            Shizuku.addBinderDeadListener(shizukuBinderDeadListener)
+        }
 
         requestNotificationPermissionIfNeeded()
     }
@@ -119,6 +190,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshBundleLabel()
+        refreshGameBundleStatusAsync()
         mainHandler.post(portRefreshRunnable)
     }
 
@@ -128,6 +200,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (gameBundleManager.isShizukuMode()) {
+            Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+            Shizuku.removeBinderReceivedListener(shizukuBinderReceivedListener)
+            Shizuku.removeBinderDeadListener(shizukuBinderDeadListener)
+        }
+        gameBundleManager.release()
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -333,9 +411,105 @@ class MainActivity : AppCompatActivity() {
         tvActionMessage.text = "Konfigurasi OTA disimpan. Verifikasi Ed25519: $sigStatus."
     }
 
+    private fun requestGameAccessPermission() {
+        if (!gameBundleManager.isShizukuMode()) {
+            legacyStoragePermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                )
+            )
+            return
+        }
+        when (gameBundleManager.checkBackendStatus()) {
+            ShizukuStatus.NOT_INSTALLED -> {
+                tvGameActionMessage.text = "Shizuku belum terpasang. Pasang aplikasi Shizuku terlebih dahulu."
+            }
+            ShizukuStatus.NOT_RUNNING -> {
+                tvGameActionMessage.text = "Shizuku belum aktif. Jalankan layanan Shizuku terlebih dahulu."
+            }
+            ShizukuStatus.PERMISSION_REQUIRED -> {
+                tvGameActionMessage.text = "Meminta izin Shizuku..."
+                gameBundleManager.requestPermission(SHIZUKU_PERM_REQUEST_CODE)
+            }
+            ShizukuStatus.READY -> {
+                tvGameActionMessage.text = "Izin Shizuku sudah aktif."
+                refreshGameBundleStatusAsync()
+            }
+            else -> refreshGameBundleStatusAsync()
+        }
+    }
+
+    private fun runGameBundleAction(progressText: String, action: () -> GameBundleActionResult) {
+        tvGameActionMessage.text = progressText
+        ioExecutor.execute {
+            val result = try {
+                action()
+            } catch (t: Throwable) {
+                GameBundleActionResult(
+                    ok = false,
+                    message = "Gagal: ${t.message}",
+                    snapshot = gameBundleManager.getSnapshot(),
+                )
+            }
+            mainHandler.post {
+                applyGameBundleSnapshot(result.snapshot)
+                tvGameActionMessage.text = result.message
+            }
+        }
+    }
+
+    private fun refreshGameBundleStatusAsync() {
+        ioExecutor.execute {
+            val snap = gameBundleManager.getSnapshot()
+            mainHandler.post {
+                applyGameBundleSnapshot(snap)
+            }
+        }
+    }
+
+    private fun applyGameBundleSnapshot(snap: GameBundleSnapshot) {
+        val shizukuText = when (snap.shizukuStatus) {
+            ShizukuStatus.NOT_INSTALLED -> "Shizuku: belum terpasang"
+            ShizukuStatus.NOT_RUNNING -> "Shizuku: belum aktif"
+            ShizukuStatus.PERMISSION_REQUIRED -> "Shizuku: belum izin"
+            ShizukuStatus.READY -> "Shizuku: siap"
+            ShizukuStatus.LEGACY_PERMISSION_REQUIRED -> "Akses penyimpanan (API <= 29): belum izin"
+            ShizukuStatus.LEGACY_READY -> "Akses penyimpanan (API <= 29): siap"
+        }
+        tvShizukuStatus.text = shizukuText
+        val shizukuOk = snap.shizukuStatus == ShizukuStatus.READY ||
+            snap.shizukuStatus == ShizukuStatus.LEGACY_READY
+        tvShizukuStatus.setTextColor(
+            ContextCompat.getColor(this, if (shizukuOk) R.color.status_ok else R.color.status_warn)
+        )
+
+        val logicText = when (snap.logicStatus) {
+            LogicFileStatus.ORIGINAL -> "logic.unity3d: asli (${snap.targetFileInfo.sizeBytes} byte)"
+            LogicFileStatus.OFFLINE_PATCHED -> "logic.unity3d: mode offline (${snap.targetFileInfo.sizeBytes} byte)"
+            LogicFileStatus.UNKNOWN_MODIFIED -> "logic.unity3d: termodifikasi lain (${snap.targetFileInfo.sizeBytes} byte)"
+            LogicFileStatus.MISSING -> "logic.unity3d: tidak ditemukan di folder game"
+            LogicFileStatus.UNREADABLE -> "logic.unity3d: belum terbaca"
+        }
+        tvLogicStatus.text = logicText
+
+        val meta = snap.backupMetadata
+        tvGameBackupInfo.text = if (snap.backupFileExists && meta != null) {
+            val timeStr = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(meta.backedUpAtEpochMs))
+            val verStr = if (meta.gameVersionCode > 0L) meta.gameVersionCode.toString() else "?"
+            "Cadangan asli: ada (vCode $verStr, $timeStr)"
+        } else {
+            "Cadangan asli: belum ada"
+        }
+    }
+
     private fun copyToClipboard(label: String, value: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText(label, value))
         Toast.makeText(this, "$label disalin", Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        private const val SHIZUKU_PERM_REQUEST_CODE = 4001
     }
 }

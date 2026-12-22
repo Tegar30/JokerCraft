@@ -1,0 +1,280 @@
+package dev.localbridge.launcher.game
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.IBinder
+import rikka.shizuku.Shizuku
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
+
+    private val appContext = context.applicationContext
+    private val bindLock = Any()
+
+    @Volatile
+    private var remoteService: IShizukuFileService? = null
+
+    @Volatile
+    private var bindLatch: CountDownLatch? = null
+
+    private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
+        Shizuku.UserServiceArgs(
+            ComponentName(appContext.packageName, ShizukuFileUserService::class.java.name)
+        )
+            .daemon(false)
+            .processNameSuffix("shizuku_fs")
+            .debuggable(false)
+            .version(1)
+            .tag("localbridge_shizuku_fs")
+    }
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            remoteService = if (service != null && service.pingBinder()) {
+                IShizukuFileService.Stub.asInterface(service)
+            } else {
+                null
+            }
+            bindLatch?.countDown()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            remoteService = null
+        }
+    }
+
+    override fun checkStatus(): ShizukuStatus {
+        if (!Shizuku.pingBinder()) {
+            return if (isPackageInstalled(GameBundleConstants.SHIZUKU_MANAGER_PACKAGE)) {
+                ShizukuStatus.NOT_RUNNING
+            } else {
+                ShizukuStatus.NOT_INSTALLED
+            }
+        }
+        if (Shizuku.isPreV11()) {
+            return ShizukuStatus.NOT_RUNNING
+        }
+        return if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+            ShizukuStatus.READY
+        } else {
+            ShizukuStatus.PERMISSION_REQUIRED
+        }
+    }
+
+    override fun requestPermission(requestCode: Int) {
+        if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
+            Shizuku.requestPermission(requestCode)
+        }
+    }
+
+    override fun inspectTargetFile(): TargetFileInfo {
+        val status = checkStatus()
+        if (status != ShizukuStatus.READY) {
+            return TargetFileInfo(
+                exists = false,
+                sizeBytes = -1L,
+                sha256 = "",
+                error = "Shizuku belum siap ($status).",
+            )
+        }
+        val svc = getOrBindService()
+            ?: return TargetFileInfo(
+                exists = false,
+                sizeBytes = -1L,
+                sha256 = "",
+                error = "Gagal terhubung ke Shizuku UserService.",
+            )
+        return try {
+            val exists = svc.targetExists()
+            if (!exists) {
+                TargetFileInfo(exists = false, sizeBytes = 0L, sha256 = "")
+            } else {
+                val size = svc.getTargetSize()
+                val sha = svc.getTargetSha256().orEmpty()
+                TargetFileInfo(exists = true, sizeBytes = size, sha256 = sha)
+            }
+        } catch (t: Throwable) {
+            TargetFileInfo(
+                exists = false,
+                sizeBytes = -1L,
+                sha256 = "",
+                error = "Gagal membaca info file via Shizuku: ${t.message}",
+            )
+        }
+    }
+
+    override fun forceStopGame(): BackendOpResult {
+        val svc = getOrBindService()
+            ?: return BackendOpResult(false, "Shizuku UserService belum terhubung.")
+        return try {
+            val exitCode = svc.forceStopGame()
+            if (exitCode == 0) {
+                BackendOpResult(true, "Aplikasi game dihentikan.")
+            } else {
+                BackendOpResult(false, "am force-stop keluar dengan kode $exitCode.")
+            }
+        } catch (t: Throwable) {
+            BackendOpResult(false, "Gagal force-stop game: ${t.message}")
+        }
+    }
+
+    override fun backupOriginalTo(destFile: File): BackendOpResult {
+        val svc = getOrBindService()
+            ?: return BackendOpResult(false, "Shizuku UserService belum terhubung.")
+        return try {
+            if (!svc.targetExists()) {
+                return BackendOpResult(false, "logic.unity3d tidak ditemukan di perangkat.")
+            }
+            val totalSize = svc.getTargetSize()
+            if (totalSize <= 0L) {
+                return BackendOpResult(false, "Ukuran logic.unity3d tidak valid ($totalSize byte).")
+            }
+
+            destFile.parentFile?.mkdirs()
+            val tmpFile = File(destFile.parentFile, "${destFile.name}.tmp")
+            if (tmpFile.exists()) tmpFile.delete()
+
+            BufferedOutputStream(FileOutputStream(tmpFile, false), 64 * 1024).use { out ->
+                var offset = 0L
+                while (offset < totalSize) {
+                    val toRead = minOf(CHUNK_SIZE.toLong(), totalSize - offset).toInt()
+                    val chunk = svc.readTargetChunk(offset, toRead)
+                        ?: return BackendOpResult(false, "Gagal membaca potongan file pada offset $offset.")
+                    if (chunk.isEmpty()) break
+                    out.write(chunk)
+                    offset += chunk.size
+                }
+                out.flush()
+            }
+
+            if (tmpFile.length() != totalSize) {
+                tmpFile.delete()
+                return BackendOpResult(
+                    false,
+                    "Ukuran salinan tidak cocok (${tmpFile.length()} != $totalSize).",
+                )
+            }
+            if (destFile.exists() && !tmpFile.renameTo(destFile)) {
+                tmpFile.copyTo(destFile, overwrite = true)
+                tmpFile.delete()
+            } else if (!destFile.exists() && !tmpFile.renameTo(destFile)) {
+                tmpFile.copyTo(destFile, overwrite = true)
+                tmpFile.delete()
+            }
+            BackendOpResult(true, "File berhasil disalin ($totalSize byte).")
+        } catch (t: Throwable) {
+            BackendOpResult(false, "Gagal menyalin logic.unity3d: ${t.message}")
+        }
+    }
+
+    override fun writePatchedFrom(sourceFile: File): BackendOpResult {
+        return streamFileToTarget(sourceFile, "menulis file patch")
+    }
+
+    override fun restoreOriginalFrom(backupFile: File): BackendOpResult {
+        return streamFileToTarget(backupFile, "mengembalikan cadangan asli")
+    }
+
+    override fun release() {
+        synchronized(bindLock) {
+            remoteService = null
+            try {
+                Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun streamFileToTarget(sourceFile: File, actionLabel: String): BackendOpResult {
+        if (!sourceFile.isFile || sourceFile.length() <= 0L) {
+            return BackendOpResult(false, "File sumber ${sourceFile.name} tidak valid.")
+        }
+        val svc = getOrBindService()
+            ?: return BackendOpResult(false, "Shizuku UserService belum terhubung.")
+        return try {
+            if (!svc.beginWriteTarget()) {
+                return BackendOpResult(false, "Gagal membuka file sementara target via Shizuku.")
+            }
+            val buf = ByteArray(CHUNK_SIZE)
+            BufferedInputStream(FileInputStream(sourceFile)).use { input ->
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    val chunk = if (read == buf.size) buf else buf.copyOf(read)
+                    if (!svc.writeTargetChunk(chunk)) {
+                        svc.abortWriteTarget()
+                        return BackendOpResult(false, "Gagal menulis chunk saat $actionLabel.")
+                    }
+                }
+            }
+            if (!svc.commitWriteTarget()) {
+                svc.abortWriteTarget()
+                return BackendOpResult(false, "Gagal commit file target saat $actionLabel.")
+            }
+            BackendOpResult(true, "Berhasil $actionLabel.")
+        } catch (t: Throwable) {
+            try {
+                svc.abortWriteTarget()
+            } catch (_: Throwable) {
+            }
+            BackendOpResult(false, "Error saat $actionLabel: ${t.message}")
+        }
+    }
+
+    private fun getOrBindService(): IShizukuFileService? {
+        val current = remoteService
+        if (current != null && current.asBinder().pingBinder()) {
+            return current
+        }
+        if (checkStatus() != ShizukuStatus.READY) {
+            return null
+        }
+        synchronized(bindLock) {
+            val recheck = remoteService
+            if (recheck != null && recheck.asBinder().pingBinder()) {
+                return recheck
+            }
+            remoteService = null
+            val latch = CountDownLatch(1)
+            bindLatch = latch
+            try {
+                Shizuku.bindUserService(userServiceArgs, serviceConnection)
+                latch.await(BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            } catch (_: Throwable) {
+                return null
+            } finally {
+                bindLatch = null
+            }
+            return remoteService?.takeIf { it.asBinder().pingBinder() }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isPackageInstalled(packageName: String): Boolean {
+        return try {
+            val pm = appContext.packageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                pm.getPackageInfo(packageName, 0)
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    companion object {
+        private const val CHUNK_SIZE = 256 * 1024
+        private const val BIND_TIMEOUT_SECONDS = 8L
+    }
+}

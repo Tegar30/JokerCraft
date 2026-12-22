@@ -1,2 +1,4 @@
 -keep class dev.localbridge.launcher.crypto.AndroidAesBridge { *; }
 -keep class com.chaquo.python.** { *; }
+-keep class dev.localbridge.launcher.game.ShizukuFileUserService { *; }
+-keep class dev.localbridge.launcher.game.IShizukuFileService** { *; }

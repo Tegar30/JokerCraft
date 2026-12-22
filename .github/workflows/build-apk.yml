@@ -18,6 +18,8 @@ jobs:
           set -e
           FORBIDDEN=$(find . -not -path './.git/*' \( \
             -name '*.bin' -o \
+            -name '*.unity3d' -o \
+            -name '*.apk' -o \
             -name '*.jks' -o \
             -name '*.keystore' -o \
             -name 'offline_save.json' -o \
