@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Local Server Launcher</string>
+    <string name="app_name">JokerCraft Launcher</string>
     <string name="notif_channel_name">Local Server Service</string>
     <string name="notif_channel_desc">Local server background service status</string>
     <string name="notif_title">Local Server Active</string>
