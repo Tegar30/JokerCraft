@@ -1,0 +1,2 @@
+-keep class dev.localbridge.launcher.crypto.AndroidAesBridge { *; }
+-keep class com.chaquo.python.** { *; }

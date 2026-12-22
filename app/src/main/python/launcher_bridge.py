@@ -1,0 +1,77 @@
+"""Chaquopy entry bridge between Android Kotlin service and offline_server.py."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def _register_android_jce_aes(offline_server_mod) -> str:
+    """Bind javax.crypto AES/CBC/NoPadding bridge using offline_server's KEY and IV."""
+    from java import jclass  # type: ignore
+
+    bridge_cls = jclass("dev.localbridge.launcher.crypto.AndroidAesBridge")
+    key_bytes = bytes(offline_server_mod.KEY)
+    iv_bytes = bytes(offline_server_mod.IV)
+
+    def _decrypt(data: bytes) -> bytes:
+        return bytes(bridge_cls.decrypt(data, key_bytes, iv_bytes))
+
+    def _encrypt(data: bytes) -> bytes:
+        return bytes(bridge_cls.encrypt(data, key_bytes, iv_bytes))
+
+    offline_server_mod.register_aes_cbc_backend(
+        _decrypt,
+        _encrypt,
+        name="android_jce",
+    )
+    return str(offline_server_mod.get_crypto_backend_name())
+
+
+def start_embedded_server(code_dir: str, data_dir: str, admin_pin: str) -> str:
+    """Configure environment, register AES-128-CBC bridge, and start offline_server."""
+    code_path = str(Path(code_dir).resolve())
+    data_path = str(Path(data_dir).resolve())
+    Path(data_path).mkdir(parents=True, exist_ok=True)
+
+    os.environ["ACE_CODE_DIR"] = code_path
+    os.environ["ACE_DATA_DIR"] = data_path
+    os.environ["ACE_EMBEDDED"] = "1"
+    if admin_pin and len(admin_pin) == 6 and admin_pin.isdigit():
+        os.environ["ACE_ADMIN_PIN"] = admin_pin
+
+    if code_path in sys.path:
+        sys.path.remove(code_path)
+    sys.path.insert(0, code_path)
+
+    import offline_server  # noqa: E402
+
+    backend_name = _register_android_jce_aes(offline_server)
+    print(f"[LAUNCHER] AES-128-CBC crypto backend: {backend_name}", flush=True)
+
+    info = offline_server.start_server(
+        host="127.0.0.1",
+        login_port=3000,
+        game_port=4000,
+        admin_host="127.0.0.1",
+        admin_port=8080,
+        code_dir=code_path,
+        data_dir=data_path,
+        embedded=True,
+        blocking=False,
+    )
+    return json.dumps(
+        {
+            "ok": True,
+            "crypto_backend": backend_name,
+            "info": info,
+        }
+    )
+
+
+def stop_embedded_server() -> None:
+    """Stop offline_server cleanly if already imported."""
+    mod = sys.modules.get("offline_server")
+    if mod is not None and hasattr(mod, "stop_server"):
+        mod.stop_server(timeout=3.0)

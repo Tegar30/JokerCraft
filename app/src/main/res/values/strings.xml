@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Local Server Launcher</string>
+    <string name="notif_channel_name">Local Server Service</string>
+    <string name="notif_channel_desc">Status layanan background server lokal</string>
+    <string name="notif_title">Local Server Aktif</string>
+    <string name="notif_text">Port 3000, 4000, 8080 berjalan di 127.0.0.1</string>
+    <string name="action_stop">Stop</string>
+</resources>

@@ -1,0 +1,89 @@
+name: Build Launcher APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Security & Cleanliness Guard
+        run: |
+          set -e
+          FORBIDDEN=$(find . -not -path './.git/*' \( \
+            -name '*.bin' -o \
+            -name '*.jks' -o \
+            -name '*.keystore' -o \
+            -name 'offline_save.json' -o \
+            -name 'profile_state.json' -o \
+            -name 'fresh_profile_state.json' -o \
+            -name 'admin_pin.json' -o \
+            -path './decoded_tables/*' -o \
+            -name 'decoded_tables' \
+          \))
+          if [ -n "$FORBIDDEN" ]; then
+            echo "ERROR: Forbidden runtime/game/signing files found in repo:"
+            echo "$FORBIDDEN"
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python 3.11 for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Check release signing secrets
+        id: sign_check
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "has_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Release APK
+        if: steps.sign_check.outputs.has_release == 'true'
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon \
+            -PreleaseStoreFile="$RUNNER_TEMP/release.jks" \
+            -PreleaseStorePassword="$KS_PASS" \
+            -PreleaseKeyAlias="$KEY_ALIAS" \
+            -PreleaseKeyPassword="$KEY_PASS"
+
+      - name: Build Debug APK
+        if: steps.sign_check.outputs.has_release != 'true'
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-server-launcher-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
