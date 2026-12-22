@@ -40,7 +40,7 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
                 exists = false,
                 sizeBytes = -1L,
                 sha256 = "",
-                error = "Izin penyimpanan (API 24-29) belum diberikan.",
+                error = "Storage permission (API 24-29) not granted.",
             )
         }
         val file = File(GameBundleConstants.TARGET_BUNDLE_PATH)
@@ -58,7 +58,7 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
                 exists = false,
                 sizeBytes = -1L,
                 sha256 = "",
-                error = "Gagal membaca logic.unity3d: ${t.message}",
+                error = "Failed to read logic.unity3d: ${t.message}",
             )
         }
     }
@@ -67,16 +67,16 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
         return try {
             val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             am?.killBackgroundProcesses(GameBundleConstants.GAME_PACKAGE_NAME)
-            BackendOpResult(true, "Proses latar game dihentikan (API <= 29).")
+            BackendOpResult(true, "Game background processes stopped (API <= 29).")
         } catch (t: Throwable) {
-            BackendOpResult(false, "Gagal menghentikan proses latar game: ${t.message}")
+            BackendOpResult(false, "Failed to stop game background processes: ${t.message}")
         }
     }
 
     override fun backupOriginalTo(destFile: File): BackendOpResult {
         val src = File(GameBundleConstants.TARGET_BUNDLE_PATH)
         if (!src.isFile) {
-            return BackendOpResult(false, "logic.unity3d tidak ditemukan.")
+            return BackendOpResult(false, "logic.unity3d not found.")
         }
         return try {
             destFile.parentFile?.mkdirs()
@@ -89,18 +89,18 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
                 tmp.copyTo(destFile, overwrite = true)
                 tmp.delete()
             }
-            BackendOpResult(true, "Backup berhasil (${src.length()} byte).")
+            BackendOpResult(true, "Backup copied (${src.length()} bytes).")
         } catch (t: Throwable) {
-            BackendOpResult(false, "Gagal backup file: ${t.message}")
+            BackendOpResult(false, "Failed to back up file: ${t.message}")
         }
     }
 
     override fun writePatchedFrom(sourceFile: File): BackendOpResult {
-        return copyToTarget(sourceFile, "menulis file patch")
+        return copyToTarget(sourceFile, "writing patch file")
     }
 
     override fun restoreOriginalFrom(backupFile: File): BackendOpResult {
-        return copyToTarget(backupFile, "mengembalikan cadangan asli")
+        return copyToTarget(backupFile, "restoring original backup")
     }
 
     override fun release() {
@@ -109,7 +109,7 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
 
     private fun copyToTarget(sourceFile: File, label: String): BackendOpResult {
         if (!sourceFile.isFile || sourceFile.length() <= 0L) {
-            return BackendOpResult(false, "File sumber tidak valid.")
+            return BackendOpResult(false, "Invalid source file.")
         }
         return try {
             val target = File(GameBundleConstants.TARGET_BUNDLE_PATH)
@@ -123,9 +123,9 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
                 tmp.copyTo(target, overwrite = true)
                 tmp.delete()
             }
-            BackendOpResult(true, "Berhasil $label.")
+            BackendOpResult(true, "Completed $label.")
         } catch (t: Throwable) {
-            BackendOpResult(false, "Gagal $label: ${t.message}")
+            BackendOpResult(false, "Failed while $label: ${t.message}")
         }
     }
 

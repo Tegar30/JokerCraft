@@ -1,37 +1,68 @@
-# Local Server Launcher (Closed Beta)
+# Local Server Launcher (`0.5.0-beta`)
 
-Android Foreground Service + Chaquopy launcher untuk menjalankan server lokal Python pada `127.0.0.1` (port `3000`, `4000`, dan Admin UI `8080`) di proses terpisah (`:server`).
+Android Foreground Service + Chaquopy launcher for running the local Python server on `127.0.0.1` (ports `3000`, `4000`, and Admin UI `8080`) in an isolated `:server` process, with Shizuku-based offline bundle management.
 
-## Spesifikasi Versi
-- **Gradle:** `8.11.1`
-- **Android Gradle Plugin (AGP):** `8.7.3`
-- **Kotlin:** `2.0.21`
+## Version & Build Specs
+- **App Version:** `0.5.0-beta` (`versionCode 1`)
+- **Gradle / AGP / Kotlin:** `8.11.1` / `8.7.3` / `2.0.21`
 - **Chaquopy:** `16.1.0` (Python `3.11`)
-- **ABI:** `arm64-v8a`, `armeabi-v7a` (`minSdk 24`, `targetSdk 35`)
-- **Dependensi pip:** `zstandard` (AES-128-CBC memakai `javax.crypto.Cipher` Android dengan `AES/CBC/NoPadding`)
+- **ABIs:** `arm64-v8a`, `armeabi-v7a` (`minSdk 24`, `targetSdk 35`)
+- **Dependencies:** `zstandard` (AES-128-CBC uses Android `javax.crypto.Cipher` with `AES/CBC/NoPadding`)
 
-> **Catatan Build CI untuk `zstandard`:**
-> Jika suatu saat wheel `zstandard` untuk `armeabi-v7a` gagal diresolusi di GitHub Actions, ubah `abiFilters += listOf("arm64-v8a", "armeabi-v7a")` di `app/build.gradle.kts` menjadi `abiFilters += listOf("arm64-v8a")` saja (hampir semua HP Android modern memakai ARM64).
+> **CI Note for `zstandard`:**
+> If `zstandard` wheels for `armeabi-v7a` ever fail to resolve on GitHub Actions, change `abiFilters += listOf("arm64-v8a", "armeabi-v7a")` in `app/build.gradle.kts` to `abiFilters += listOf("arm64-v8a")`.
 
-## Build APK lewat GitHub Actions
-1. Push repositori ini ke repositori **GitHub Private** baru.
-2. Buka tab **Actions** -> pilih workflow **Build Launcher APK** -> klik **Run workflow** (atau otomatis berjalan saat `push` ke `main`/`master`).
-3. Secara default workflow membangun `assembleDebug`. Keempat secret keystore berikut bersifat **opsional** untuk build debug beta—jika belum diisi, workflow tetap sukses dan menghasilkan artifact debug APK (`local-server-launcher-apk`). Jika ingin `assembleRelease` bertanda tangan, tambahkan 4 Repository Secrets berikut:
-   - `ANDROID_KEYSTORE_B64` (base64 file `.jks`)
-   - `ANDROID_KEYSTORE_PASSWORD`
-   - `ANDROID_KEY_ALIAS`
-   - `ANDROID_KEY_PASSWORD`
-4. Setelah selesai, unduh artifact **`local-server-launcher-apk`** dari halaman run workflow.
+## Downloads
+Signed release APKs (`JokerCraft-Launcher-v*.apk`) and `SHA256SUMS.txt` are published on the [GitHub Releases](https://github.com/Tegar30/JokerCraft/releases) page.
 
-## Pengaturan Baterai Tanpa Batasan (Wajib untuk Tester)
-Agar sistem Android (Samsung One UI, Xiaomi HyperOS/MIUI, Oppo ColorOS, Vivo FuntouchOS) tidak mematikan proses `:server` saat berpindah ke aplikasi lain:
-1. Ketuk tombol **Baterai Tanpa Batasan** di layar utama Launcher.
-2. Pilih **Unrestricted / Tidak dibatasi / Izinkan aktivitas latar belakang**.
-3. Jika perlu di Xiaomi/Oppo/Vivo, aktifkan juga **Autostart** dan kunci aplikasi di Recent Apps.
+Server bundles (`ace_server_full_*.zip`, `ace_server_code_*.zip`) and game assets are not stored in the Git tree; they are attached separately or distributed directly.
 
-## Alur Import ZIP untuk Tester
-1. Siapkan paket `ace_server_full_<versi>.zip` (wajib untuk pemasangan pertama) atau `ace_server_code_<versi>.zip` (untuk update kode harian).
-2. Di Launcher, ketuk **Import ZIP** lalu pilih file `.zip` dari penyimpanan HP.
-3. Launcher memvalidasi path (anti Zip Slip) dan struktur paket, mencadangkan `offline_save.json` ke `filesDir/backups/`, menyimpan kode aktif lama di `server_code/previous`, lalu menyalakan ulang `:server`.
-4. Jika port `3000`, `4000`, dan `8080` gagal aktif dalam 10 detik, Launcher otomatis mengembalikan `server_code/previous`.
-5. Ketuk **Buka Admin UI** dan gunakan tombol **Salin PIN** di toolbar atas untuk masuk.
+## Usage
+
+### Prerequisites
+- **Android 11+:** Shizuku installed and running via Wireless Debugging or ADB.
+- **Android 7–10 (`minSdk 24`–`29`):** Uses legacy external storage permissions as fallback.
+- **Game Version:** Official Play Store `com.vizta.wefly` `vCode 1313937131`.
+
+### Server Setup
+1. Open **Local Server Launcher** and tap **Unrestricted Battery** to prevent OEM battery savers (Samsung, Xiaomi, Oppo, Vivo) from killing `:server`.
+2. Tap **Import ZIP (Full / Code Only)** and select `ace_server_full_<version>.zip` for initial setup (or `ace_server_code_<version>.zip` for code-only updates).
+3. Tap **Start Server** and wait until ports `3000: ON | 4000: ON | 8080: ON` appear.
+4. Tap **Open Admin UI (127.0.0.1:8080)** and use **Copy PIN** to sign in.
+
+### Enable Offline Mode
+1. Tap **Request Shizuku Permission** and allow access.
+2. Force-stop `com.vizta.wefly`.
+3. Tap **Backup Original** to save the official `logic.unity3d` (`12671296` bytes) into private app storage.
+4. Tap **Enable Offline Mode** to apply and verify the patched `logic.unity3d` (`12672328` bytes).
+
+### Restore Official Game
+1. Force-stop `com.vizta.wefly` and tap **Stop Server**.
+2. Tap **Restore Original** and confirm `logic.unity3d` returns to `12671296` bytes before signing in to an official account.
+
+### Diagnostics & Safety
+- Use **View Log (dbg.log)** to inspect recent server and launcher service logs.
+- Keep the Launcher installed to preserve `offline_save.json` inside `filesDir/user_data`.
+- Always use a separate test account, as modifying files under `Android/data` carries account integrity-check risks.
+
+## Build & Release Maintenance
+
+### GitHub Secrets (Release Signing)
+The workflow builds `assembleDebug` by default if signing secrets are absent. To build and publish signed release APKs, configure these four Repository Secrets:
+- `ANDROID_KEYSTORE_B64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+### Patch Asset Tag (`patch-assets-1313937131`)
+The GitHub Release tag `patch-assets-1313937131` stores `logic_offline.unity3d`, which is downloaded during CI builds into `app/src/main/assets/patches/` (gitignored). Do not delete or overwrite this release tag with APK releases.
+
+### Publishing a New Launcher Release
+1. Bump `versionName` and `versionCode` in `app/build.gradle.kts` and push to `main`.
+2. Create and push a version tag (for example, `v0.5.1-beta`).
+3. GitHub Actions will build the signed APK, verify `logic_offline.unity3d` SHA-256, and publish `JokerCraft-Launcher-<tag>.apk` + `SHA256SUMS.txt` to **Releases**.
+
+### Updating for a Newer Game Version (`> vCode 1313937131`)
+1. Generate a new offline patch matching the updated official `logic.unity3d`.
+2. Upload the new patch to a new asset release tag.
+3. Update the size/SHA-256 constants in `app/src/main/java/dev/localbridge/launcher/game/BundleAccessBackend.kt` and the download tag/SHA-256 in `.github/workflows/build-apk.yml`.

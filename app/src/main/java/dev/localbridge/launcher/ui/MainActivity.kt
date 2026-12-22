@@ -77,9 +77,9 @@ class MainActivity : AppCompatActivity() {
             if (requestCode == SHIZUKU_PERM_REQUEST_CODE) {
                 mainHandler.post {
                     tvGameActionMessage.text = if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                        "Izin Shizuku diberikan."
+                        "Shizuku permission granted."
                     } else {
-                        "Izin Shizuku ditolak."
+                        "Shizuku permission denied."
                     }
                     refreshGameBundleStatusAsync()
                 }
@@ -148,7 +148,7 @@ class MainActivity : AppCompatActivity() {
         etEd25519PubKey = findViewById(R.id.etEd25519PubKey)
 
         val pin = prefs.getOrCreateAdminPin()
-        tvPin.text = "PIN Admin: $pin"
+        tvPin.text = "Admin PIN: $pin"
         etManifestUrl.setText(prefs.getCustomManifestUrl())
         etEd25519PubKey.setText(prefs.getEd25519PublicKey())
         refreshBundleLabel()
@@ -161,7 +161,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnStopServer).setOnClickListener {
             ServerForegroundService.stop(this)
-            tvActionMessage.text = "Menghentikan layanan server..."
+            tvActionMessage.text = "Stopping server service..."
         }
         findViewById<Button>(R.id.btnOpenAdmin).setOnClickListener {
             startActivity(Intent(this, AdminWebViewActivity::class.java))
@@ -182,17 +182,17 @@ class MainActivity : AppCompatActivity() {
             requestGameAccessPermission()
         }
         findViewById<Button>(R.id.btnBackupLogic).setOnClickListener {
-            runGameBundleAction("Membuat cadangan asli logic.unity3d...") {
+            runGameBundleAction("Creating original logic.unity3d backup...") {
                 gameBundleManager.backupOriginal()
             }
         }
         findViewById<Button>(R.id.btnPatchOffline).setOnClickListener {
-            runGameBundleAction("Memasang Mode Offline...") {
+            runGameBundleAction("Applying offline mode patch...") {
                 gameBundleManager.applyOfflinePatch()
             }
         }
         findViewById<Button>(R.id.btnRestoreLogic).setOnClickListener {
-            runGameBundleAction("Mengembalikan logic.unity3d asli...") {
+            runGameBundleAction("Restoring original logic.unity3d...") {
                 gameBundleManager.restoreOriginal()
             }
         }
@@ -243,26 +243,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun startServerWithCheck() {
         if (!bundleManager.isActiveBundleValid()) {
-            tvActionMessage.text = "Import paket full ZIP terlebih dahulu sebelum menyalakan server."
+            tvActionMessage.text = "Please import a full ZIP bundle first before starting the server."
             return
         }
-        tvActionMessage.text = "Menyalakan server di proses :server..."
+        tvActionMessage.text = "Starting server in :server process..."
         ServerForegroundService.start(this, prefs.getOrCreateAdminPin())
         ioExecutor.execute {
             val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
             mainHandler.post {
                 applyPortsStatus(status)
                 tvActionMessage.text = if (status.allUp) {
-                    "Server aktif pada 127.0.0.1 (3000, 4000, 8080)."
+                    "Server active on 127.0.0.1 (3000, 4000, 8080)."
                 } else {
-                    "Peringatan: sebagian port belum siap dalam 10 detik. Cek dbg.log."
+                    "Warning: some ports are not ready within 10 seconds. Check dbg.log."
                 }
             }
         }
     }
 
     private fun handleZipImport(uri: Uri) {
-        tvActionMessage.text = "Memvalidasi dan mengekstrak ZIP..."
+        tvActionMessage.text = "Validating and extracting ZIP..."
         ioExecutor.execute {
             val wasRunning = PortProbe.checkAll().allUp
             if (wasRunning) {
@@ -274,7 +274,7 @@ class MainActivity : AppCompatActivity() {
                 val imported = bundleManager.importZipFromUri(uri)
                 mainHandler.post {
                     refreshBundleLabel()
-                    tvActionMessage.text = "ZIP ${imported.metadata.bundleType} terpasang. Menyalakan server & cek port (10d)..."
+                    tvActionMessage.text = "${imported.metadata.bundleType} ZIP installed. Starting server & checking ports (10s)..."
                 }
 
                 ServerForegroundService.start(this, prefs.getOrCreateAdminPin())
@@ -282,7 +282,7 @@ class MainActivity : AppCompatActivity() {
                 if (status.allUp) {
                     mainHandler.post {
                         applyPortsStatus(status)
-                        tvActionMessage.text = "Import sukses (${imported.metadata.fileName}). Semua port aktif."
+                        tvActionMessage.text = "Import successful (${imported.metadata.fileName}). All ports are active."
                     }
                 } else {
                     ServerForegroundService.stop(this)
@@ -295,15 +295,15 @@ class MainActivity : AppCompatActivity() {
                     mainHandler.post {
                         refreshBundleLabel()
                         tvActionMessage.text = if (rolledBack) {
-                            "ERROR: Server gagal mengikat port 3000/4000/8080 dalam 10 detik. Otomatis rollback ke versi sebelumnya."
+                            "ERROR: Server failed to bind ports 3000/4000/8080 within 10 seconds. Automatically rolled back to previous version."
                         } else {
-                            "ERROR: Server gagal mengikat port 3000/4000/8080 dalam 10 detik. Cek log untuk detail."
+                            "ERROR: Server failed to bind ports 3000/4000/8080 within 10 seconds. Check logs for details."
                         }
                     }
                 }
             } catch (t: Throwable) {
                 mainHandler.post {
-                    tvActionMessage.text = "Import ZIP gagal: ${t.message}"
+                    tvActionMessage.text = "ZIP import failed: ${t.message}"
                 }
             }
         }
@@ -331,12 +331,12 @@ class MainActivity : AppCompatActivity() {
         val p3 = if (status.login3000) "ON" else "OFF"
         val p4 = if (status.game4000) "ON" else "OFF"
         val p8 = if (status.admin8080) "ON" else "OFF"
-        tvPortsStatus.text = "3000: $p3 | 4000: $p4 | 8080: $p8"
+        tvPortsStatus.text = "Ports: 3000: $p3 | 4000: $p4 | 8080: $p8"
         if (status.allUp) {
-            tvServerStatus.text = "Status: Aktif (127.0.0.1)"
+            tvServerStatus.text = "Status: Active (127.0.0.1)"
             tvServerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
         } else {
-            tvServerStatus.text = "Status: Berhenti / Belum Lengkap"
+            tvServerStatus.text = "Status: Stopped / Incomplete"
             tvServerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
         }
     }
@@ -344,11 +344,11 @@ class MainActivity : AppCompatActivity() {
     private fun refreshBundleLabel() {
         val meta = prefs.getBundleMetadata()
         tvBundleInfo.text = if (bundleManager.isActiveBundleValid() && meta != null) {
-            "Paket aktif: ${meta.bundleType} (${meta.fileName}, sha256=${meta.sha256.take(12)}...)"
+            "Active bundle: ${meta.bundleType} (${meta.fileName}, sha256=${meta.sha256.take(12)}...)"
         } else if (bundleManager.isActiveBundleValid()) {
-            "Paket aktif: terpasang"
+            "Active bundle: installed"
         } else {
-            "Paket aktif: belum terpasang (Import ace_server_full_*.zip)"
+            "Active bundle: not installed (Import ace_server_full_*.zip)"
         }
     }
 
@@ -384,11 +384,11 @@ class MainActivity : AppCompatActivity() {
                     append(tailLines(svcLog, 30))
                     append("\n\n")
                 }
-                append("=== dbg.log (120 baris terakhir) ===\n")
+                append("=== dbg.log (last 120 lines) ===\n")
                 if (dbgLog.isFile) {
                     append(tailLines(dbgLog, 120))
                 } else {
-                    append("(dbg.log belum dibuat)")
+                    append("(dbg.log not created yet)")
                 }
             }
             mainHandler.post {
@@ -401,9 +401,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 val scroll = ScrollView(this).apply { addView(tv) }
                 AlertDialog.Builder(this)
-                    .setTitle("Log Server Terbaru")
+                    .setTitle("Recent Server Logs")
                     .setView(scroll)
-                    .setPositiveButton("Tutup", null)
+                    .setPositiveButton("Close", null)
                     .show()
             }
         }
@@ -414,20 +414,20 @@ class MainActivity : AppCompatActivity() {
             val lines = file.readLines(Charsets.UTF_8)
             lines.takeLast(maxLines).joinToString("\n")
         } catch (e: Exception) {
-            "Gagal membaca ${file.name}: ${e.message}"
+            "Failed to read ${file.name}: ${e.message}"
         }
     }
 
     private fun saveOtaSettings() {
         val urlOk = prefs.setCustomManifestUrl(etManifestUrl.text.toString())
         if (!urlOk) {
-            tvActionMessage.text = "Manifest URL ditolak: hanya skema https:// yang diizinkan."
+            tvActionMessage.text = "Manifest URL rejected: only https:// scheme is allowed."
             return
         }
         val pubKey = etEd25519PubKey.text.toString().trim()
         prefs.setEd25519PublicKey(pubKey)
-        val sigStatus = if (Ed25519Verifier.isEnabled(pubKey)) "aktif" else "nonaktif (stub)"
-        tvActionMessage.text = "Konfigurasi OTA disimpan. Verifikasi Ed25519: $sigStatus."
+        val sigStatus = if (Ed25519Verifier.isEnabled(pubKey)) "enabled" else "disabled (stub)"
+        tvActionMessage.text = "OTA configuration saved. Ed25519 verification: $sigStatus."
     }
 
     private fun requestGameAccessPermission() {
@@ -442,17 +442,17 @@ class MainActivity : AppCompatActivity() {
         }
         when (gameBundleManager.checkBackendStatus()) {
             ShizukuStatus.NOT_INSTALLED -> {
-                tvGameActionMessage.text = "Shizuku belum terpasang. Pasang aplikasi Shizuku terlebih dahulu."
+                tvGameActionMessage.text = "Shizuku is not installed. Please install the Shizuku app first."
             }
             ShizukuStatus.NOT_RUNNING -> {
-                tvGameActionMessage.text = "Shizuku belum aktif. Jalankan layanan Shizuku terlebih dahulu."
+                tvGameActionMessage.text = "Shizuku is not running. Please enable Shizuku first."
             }
             ShizukuStatus.PERMISSION_REQUIRED -> {
-                tvGameActionMessage.text = "Meminta izin Shizuku..."
+                tvGameActionMessage.text = "Requesting Shizuku permission..."
                 gameBundleManager.requestPermission(SHIZUKU_PERM_REQUEST_CODE)
             }
             ShizukuStatus.READY -> {
-                tvGameActionMessage.text = "Izin Shizuku sudah aktif."
+                tvGameActionMessage.text = "Shizuku permission is already granted."
                 refreshGameBundleStatusAsync()
             }
             else -> refreshGameBundleStatusAsync()
@@ -467,7 +467,7 @@ class MainActivity : AppCompatActivity() {
             } catch (t: Throwable) {
                 GameBundleActionResult(
                     ok = false,
-                    message = "Gagal: ${t.message}",
+                    message = "Failed: ${t.message}",
                     snapshot = gameBundleManager.getSnapshot(),
                 )
             }
@@ -489,12 +489,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyGameBundleSnapshot(snap: GameBundleSnapshot) {
         val shizukuText = when (snap.shizukuStatus) {
-            ShizukuStatus.NOT_INSTALLED -> "Shizuku: belum terpasang"
-            ShizukuStatus.NOT_RUNNING -> "Shizuku: belum aktif"
-            ShizukuStatus.PERMISSION_REQUIRED -> "Shizuku: belum izin"
-            ShizukuStatus.READY -> "Shizuku: siap"
-            ShizukuStatus.LEGACY_PERMISSION_REQUIRED -> "Akses penyimpanan (API <= 29): belum izin"
-            ShizukuStatus.LEGACY_READY -> "Akses penyimpanan (API <= 29): siap"
+            ShizukuStatus.NOT_INSTALLED -> "Shizuku: not installed"
+            ShizukuStatus.NOT_RUNNING -> "Shizuku: not running"
+            ShizukuStatus.PERMISSION_REQUIRED -> "Shizuku: permission needed"
+            ShizukuStatus.READY -> "Shizuku: ready"
+            ShizukuStatus.LEGACY_PERMISSION_REQUIRED -> "Storage access (API <= 29): permission needed"
+            ShizukuStatus.LEGACY_READY -> "Storage access (API <= 29): ready"
         }
         tvShizukuStatus.text = shizukuText
         val shizukuOk = snap.shizukuStatus == ShizukuStatus.READY ||
@@ -504,11 +504,11 @@ class MainActivity : AppCompatActivity() {
         )
 
         val logicText = when (snap.logicStatus) {
-            LogicFileStatus.ORIGINAL -> "logic.unity3d: asli (${snap.targetFileInfo.sizeBytes} byte)"
-            LogicFileStatus.OFFLINE_PATCHED -> "logic.unity3d: mode offline (${snap.targetFileInfo.sizeBytes} byte)"
-            LogicFileStatus.UNKNOWN_MODIFIED -> "logic.unity3d: termodifikasi lain (${snap.targetFileInfo.sizeBytes} byte)"
-            LogicFileStatus.MISSING -> "logic.unity3d: tidak ditemukan di folder game"
-            LogicFileStatus.UNREADABLE -> "logic.unity3d: belum terbaca"
+            LogicFileStatus.ORIGINAL -> "logic.unity3d: original (${snap.targetFileInfo.sizeBytes} bytes)"
+            LogicFileStatus.OFFLINE_PATCHED -> "logic.unity3d: offline mode (${snap.targetFileInfo.sizeBytes} bytes)"
+            LogicFileStatus.UNKNOWN_MODIFIED -> "logic.unity3d: modified (${snap.targetFileInfo.sizeBytes} bytes)"
+            LogicFileStatus.MISSING -> "logic.unity3d: not found in game folder"
+            LogicFileStatus.UNREADABLE -> "logic.unity3d: unreadable"
         }
         tvLogicStatus.text = logicText
 
@@ -516,16 +516,16 @@ class MainActivity : AppCompatActivity() {
         tvGameBackupInfo.text = if (snap.backupFileExists && meta != null) {
             val timeStr = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(meta.backedUpAtEpochMs))
             val verStr = if (meta.gameVersionCode > 0L) meta.gameVersionCode.toString() else "?"
-            "Cadangan asli: ada (vCode $verStr, $timeStr)"
+            "Original backup: available (vCode $verStr, $timeStr)"
         } else {
-            "Cadangan asli: belum ada"
+            "Original backup: not found"
         }
     }
 
     private fun copyToClipboard(label: String, value: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText(label, value))
-        Toast.makeText(this, "$label disalin", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "$label copied", Toast.LENGTH_SHORT).show()
     }
 
     companion object {

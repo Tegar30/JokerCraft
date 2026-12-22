@@ -33,7 +33,7 @@ class AdminWebViewActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnToolbarCopyPin).setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Admin PIN", pin))
-            Toast.makeText(this, "PIN disalin", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "PIN copied", Toast.LENGTH_SHORT).show()
         }
 
         webView = findViewById(R.id.webViewAdmin)

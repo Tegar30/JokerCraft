@@ -73,7 +73,7 @@ class GameBundleManager(context: Context) {
             return GameBundleSnapshot(
                 shizukuStatus = status,
                 logicStatus = LogicFileStatus.UNREADABLE,
-                targetFileInfo = TargetFileInfo(false, -1L, "", "Akses belum siap."),
+                targetFileInfo = TargetFileInfo(false, -1L, "", "Access not ready."),
                 backupMetadata = meta,
                 backupFileExists = hasBackup,
                 installedGameVersionCode = installedVerCode,
@@ -99,7 +99,7 @@ class GameBundleManager(context: Context) {
         if (!isBackendReady(status)) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Akses file game belum siap. Berikan izin Shizuku/penyimpanan terlebih dahulu.",
+                message = "Game file access is not ready. Please grant Shizuku/storage permission first.",
                 snapshot = getSnapshot(),
             )
         }
@@ -108,7 +108,7 @@ class GameBundleManager(context: Context) {
         if (!stopRes.ok) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Gagal menghentikan game sebelum backup: ${stopRes.message}",
+                message = "Failed to force-stop game before backup: ${stopRes.message}",
                 snapshot = getSnapshot(),
             )
         }
@@ -124,7 +124,7 @@ class GameBundleManager(context: Context) {
         if (!targetInfo.exists) {
             return GameBundleActionResult(
                 ok = false,
-                message = "File logic.unity3d tidak ditemukan di folder game.",
+                message = "logic.unity3d was not found in the game folder.",
                 snapshot = getSnapshot(),
             )
         }
@@ -140,14 +140,14 @@ class GameBundleManager(context: Context) {
         if (looksLikePatched && backupFile.isFile && existingMeta != null) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Backup ditolak: logic.unity3d saat ini adalah file Mode Offline. Cadangan asli tetap dipertahankan.",
+                message = "Backup rejected: logic.unity3d is currently in Offline Mode. Existing original backup preserved.",
                 snapshot = getSnapshot(),
             )
         }
         if (looksLikePatched) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Backup ditolak: logic.unity3d saat ini berukuran file hasil patch (${targetInfo.sizeBytes} byte), bukan file asli.",
+                message = "Backup rejected: logic.unity3d matches the patched file (${targetInfo.sizeBytes} bytes), not the original.",
                 snapshot = getSnapshot(),
             )
         }
@@ -157,7 +157,7 @@ class GameBundleManager(context: Context) {
         ) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Backup ditolak: cadangan asli terverifikasi sudah ada dan file di folder game berbeda.",
+                message = "Backup rejected: a verified original backup already exists and the game folder file differs.",
                 snapshot = getSnapshot(),
             )
         }
@@ -171,7 +171,7 @@ class GameBundleManager(context: Context) {
             tmpCopy.delete()
             return GameBundleActionResult(
                 ok = false,
-                message = "Backup gagal: ${copyRes.message}",
+                message = "Backup failed: ${copyRes.message}",
                 snapshot = getSnapshot(),
             )
         }
@@ -184,7 +184,7 @@ class GameBundleManager(context: Context) {
             tmpCopy.delete()
             return GameBundleActionResult(
                 ok = false,
-                message = "Verifikasi integritas salinan gagal (ukuran/SHA-256 tidak cocok).",
+                message = "Backup integrity verification failed (size or SHA-256 mismatch).",
                 snapshot = getSnapshot(),
             )
         }
@@ -210,7 +210,7 @@ class GameBundleManager(context: Context) {
 
         return GameBundleActionResult(
             ok = true,
-            message = "Backup asli berhasil (${actualSize} byte, sha256=${actualSha.take(12)}...).",
+            message = "Backup successful (${actualSize} bytes, sha256=${actualSha.take(12)}...).",
             snapshot = getSnapshot(),
         )
     }
@@ -220,7 +220,7 @@ class GameBundleManager(context: Context) {
         if (!isBackendReady(status)) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Akses file game belum siap. Berikan izin Shizuku/penyimpanan terlebih dahulu.",
+                message = "Game file access is not ready. Please grant Shizuku/storage permission first.",
                 snapshot = getSnapshot(),
             )
         }
@@ -228,7 +228,7 @@ class GameBundleManager(context: Context) {
         if (!backupFile.isFile || meta == null) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Cadangan logic_orig.unity3d belum ada. Jalankan Backup Asli terlebih dahulu.",
+                message = "Original backup logic_orig.unity3d not found. Run Backup Original first.",
                 snapshot = getSnapshot(),
             )
         }
@@ -254,7 +254,7 @@ class GameBundleManager(context: Context) {
             if (!stopRes.ok) {
                 return GameBundleActionResult(
                     ok = false,
-                    message = "Gagal menghentikan game sebelum pasang patch: ${stopRes.message}",
+                    message = "Failed to force-stop game before applying patch: ${stopRes.message}",
                     snapshot = getSnapshot(),
                 )
             }
@@ -267,7 +267,7 @@ class GameBundleManager(context: Context) {
             if (!writeRes.ok) {
                 return GameBundleActionResult(
                     ok = false,
-                    message = "Gagal menulis file Mode Offline: ${writeRes.message}",
+                    message = "Failed to write Offline Mode patch: ${writeRes.message}",
                     snapshot = getSnapshot(),
                 )
             }
@@ -279,7 +279,7 @@ class GameBundleManager(context: Context) {
             ) {
                 return GameBundleActionResult(
                     ok = false,
-                    message = "Verifikasi file Mode Offline di folder game gagal.",
+                    message = "Verification of Offline Mode file in the game folder failed.",
                     snapshot = getSnapshot(),
                 )
             }
@@ -287,7 +287,7 @@ class GameBundleManager(context: Context) {
             writeBackupMetadata(meta.copy(lastPatchedSha256 = patchedSha))
             GameBundleActionResult(
                 ok = true,
-                message = "Mode Offline terpasang (${patchedSize} byte).",
+                message = "Offline patch applied (${patchedSize} bytes).",
                 snapshot = getSnapshot(),
             )
         } finally {
@@ -302,7 +302,7 @@ class GameBundleManager(context: Context) {
         if (!isBackendReady(status)) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Akses file game belum siap. Berikan izin Shizuku/penyimpanan terlebih dahulu.",
+                message = "Game file access is not ready. Please grant Shizuku/storage permission first.",
                 snapshot = getSnapshot(),
             )
         }
@@ -310,7 +310,7 @@ class GameBundleManager(context: Context) {
         if (!backupFile.isFile || meta == null) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Cadangan asli belum tersedia.",
+                message = "Original backup not found.",
                 snapshot = getSnapshot(),
             )
         }
@@ -320,7 +320,7 @@ class GameBundleManager(context: Context) {
         if (localSize != meta.sizeBytes || !localSha.equals(meta.sha256, ignoreCase = true)) {
             return GameBundleActionResult(
                 ok = false,
-                message = "File cadangan lokal rusak atau berubah dari metadata.",
+                message = "Local backup file is corrupted or does not match metadata.",
                 snapshot = getSnapshot(),
             )
         }
@@ -329,7 +329,7 @@ class GameBundleManager(context: Context) {
         if (!stopRes.ok) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Gagal menghentikan game sebelum restore: ${stopRes.message}",
+                message = "Failed to force-stop game before restore: ${stopRes.message}",
                 snapshot = getSnapshot(),
             )
         }
@@ -338,7 +338,7 @@ class GameBundleManager(context: Context) {
         if (currentVerCode != null && meta.gameVersionCode > 0L && currentVerCode > meta.gameVersionCode) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Peringatan: versi game saat ini ($currentVerCode) lebih baru dari cadangan (${meta.gameVersionCode}). Restore dibatalkan agar bundel versi baru tidak tertimpa.",
+                message = "Version mismatch warning: installed game version ($currentVerCode) is newer than backup (${meta.gameVersionCode}). Restore cancelled to avoid overwriting a newer bundle.",
                 snapshot = getSnapshot(),
             )
         }
@@ -347,7 +347,7 @@ class GameBundleManager(context: Context) {
         if (!writeRes.ok) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Restore gagal: ${writeRes.message}",
+                message = "Restore failed: ${writeRes.message}",
                 snapshot = getSnapshot(),
             )
         }
@@ -358,14 +358,14 @@ class GameBundleManager(context: Context) {
         ) {
             return GameBundleActionResult(
                 ok = false,
-                message = "Verifikasi restore gagal: ukuran atau SHA-256 tujuan tidak cocok.",
+                message = "Restore verification failed: target size or SHA-256 mismatch.",
                 snapshot = getSnapshot(),
             )
         }
 
         return GameBundleActionResult(
             ok = true,
-            message = "Restore asli berhasil (${verifyInfo.sizeBytes} byte, SHA-256 terverifikasi).",
+            message = "Restored to official game successfully (${verifyInfo.sizeBytes} bytes, SHA-256 verified).",
             snapshot = getSnapshot(),
         )
     }

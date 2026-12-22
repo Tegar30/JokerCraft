@@ -27,7 +27,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Paket aktif: belum terpasang"
+            android:text="Active bundle: not installed"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
@@ -44,7 +44,7 @@
                 android:id="@+id/tvServerStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Status: Berhenti"
+                android:text="Status: Stopped"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -55,7 +55,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:fontFamily="monospace"
-                android:text="3000: OFF | 4000: OFF | 8080: OFF"
+                android:text="Ports: 3000: OFF | 4000: OFF | 8080: OFF"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -72,7 +72,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:fontFamily="monospace"
-                    android:text="PIN Admin: ------"
+                    android:text="Admin PIN: ------"
                     android:textColor="@color/text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -82,7 +82,7 @@
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Salin PIN" />
+                    android:text="Copy PIN" />
             </LinearLayout>
 
             <LinearLayout
@@ -115,7 +115,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Buka Admin UI (127.0.0.1:8080)" />
+                android:text="Open Admin UI (127.0.0.1:8080)" />
         </LinearLayout>
 
         <LinearLayout
@@ -130,7 +130,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Pembaruan Paket &amp; Diagnostik"
+                android:text="Package Updates &amp; Diagnostics"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -155,7 +155,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Baterai Tanpa Batasan" />
+                    android:text="Unrestricted Battery" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnViewLogs"
@@ -164,7 +164,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="Lihat Log (dbg.log)" />
+                    android:text="View Log (dbg.log)" />
             </LinearLayout>
 
             <TextView
@@ -172,7 +172,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="Siap."
+                android:text="Ready."
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -189,7 +189,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Akses File Game (Shizuku)"
+                android:text="Game File Access (Shizuku)"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -199,7 +199,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Shizuku: memeriksa..."
+                android:text="Shizuku: checking..."
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -208,7 +208,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="logic.unity3d: belum terbaca"
+                android:text="logic.unity3d: unreadable"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -217,7 +217,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Cadangan asli: belum ada"
+                android:text="Original backup: not found"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -234,7 +234,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Minta Izin Shizuku" />
+                    android:text="Request Shizuku Permission" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBackupLogic"
@@ -242,7 +242,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="Backup Asli" />
+                    android:text="Backup Original" />
             </LinearLayout>
 
             <LinearLayout
@@ -258,7 +258,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
-                    android:text="Pasang Mode Offline" />
+                    android:text="Enable Offline Mode" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRestoreLogic"
@@ -267,7 +267,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="Restore Asli" />
+                    android:text="Restore Original" />
             </LinearLayout>
 
             <TextView
@@ -275,7 +275,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Siap."
+                android:text="Ready."
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -292,7 +292,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="OTA HTTPS Opsional (Tester Lanjutan)"
+                android:text="Optional HTTPS OTA (Advanced Testers)"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -316,7 +316,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:backgroundTint="@color/text_secondary"
-                android:hint="Ed25519 Public Key Base64/Hex (kosong = nonaktif)"
+                android:hint="Ed25519 Public Key Base64/Hex (empty = disabled)"
                 android:inputType="textVisiblePassword"
                 android:singleLine="true"
                 android:textColor="@color/text_primary"
@@ -329,7 +329,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Simpan Konfigurasi OTA" />
+                android:text="Save OTA Configuration" />
         </LinearLayout>
 
     </LinearLayout>

@@ -144,7 +144,7 @@ class ServerForegroundService : Service() {
         dataDir.mkdirs()
 
         if (!File(codeDir, "offline_server.py").isFile) {
-            appendServiceLog(dataDir, "ERROR: offline_server.py tidak ditemukan di ${codeDir.absolutePath}")
+            appendServiceLog(dataDir, "ERROR: offline_server.py not found in ${codeDir.absolutePath}")
             stopServerAndTerminateProcess()
             return
         }

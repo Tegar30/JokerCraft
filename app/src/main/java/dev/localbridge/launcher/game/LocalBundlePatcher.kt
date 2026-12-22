@@ -34,7 +34,7 @@ object LocalBundlePatcher {
                 ok = false,
                 isStub = false,
                 outputFile = null,
-                message = "Cadangan logic_orig.unity3d belum ada. Jalankan Backup Asli terlebih dahulu.",
+                message = "Original backup logic_orig.unity3d not found. Run Backup Original first.",
             )
         }
 
@@ -44,7 +44,7 @@ object LocalBundlePatcher {
                 ok = false,
                 isStub = false,
                 outputFile = null,
-                message = "Ukuran cadangan asli tidak cocok dengan metadata ($actualSize != $expectedOrigSizeBytes byte).",
+                message = "Original backup size does not match metadata ($actualSize != $expectedOrigSizeBytes bytes).",
             )
         }
         if (actualSize != GameBundleConstants.KNOWN_ORIG_SIZE_BYTES) {
@@ -52,7 +52,7 @@ object LocalBundlePatcher {
                 ok = false,
                 isStub = false,
                 outputFile = null,
-                message = "Ukuran cadangan asli tidak sesuai versi yang didukung ($actualSize != ${GameBundleConstants.KNOWN_ORIG_SIZE_BYTES} byte).",
+                message = "Original backup size does not match the supported game version ($actualSize != ${GameBundleConstants.KNOWN_ORIG_SIZE_BYTES} bytes).",
             )
         }
 
@@ -64,7 +64,7 @@ object LocalBundlePatcher {
                 ok = false,
                 isStub = false,
                 outputFile = null,
-                message = "Hash SHA-256 cadangan asli tidak cocok dengan metadata.",
+                message = "Original backup SHA-256 does not match metadata.",
             )
         }
         if (!actualSha.equals(GameBundleConstants.KNOWN_ORIG_SHA256, ignoreCase = true)) {
@@ -72,7 +72,7 @@ object LocalBundlePatcher {
                 ok = false,
                 isStub = false,
                 outputFile = null,
-                message = "Hash SHA-256 cadangan asli tidak cocok dengan bundel yang didukung (${actualSha.take(12)}...).",
+                message = "Original backup SHA-256 does not match the supported bundle (${actualSha.take(12)}...).",
             )
         }
 
@@ -99,7 +99,7 @@ object LocalBundlePatcher {
                 ok = false,
                 isStub = false,
                 outputFile = null,
-                message = "Aset patch ${GameBundleConstants.PATCH_ASSET_PATH} belum tersedia di dalam APK.",
+                message = "Bundled patch asset ${GameBundleConstants.PATCH_ASSET_PATH} is missing from this APK.",
             )
         } catch (e: IOException) {
             outputPatchedFile.delete()
@@ -107,7 +107,7 @@ object LocalBundlePatcher {
                 ok = false,
                 isStub = false,
                 outputFile = null,
-                message = "Gagal membaca aset patch dari APK: ${e.message ?: "error I/O"}.",
+                message = "Failed to read bundled patch asset from APK: ${e.message ?: "I/O error"}.",
             )
         }
 
@@ -118,7 +118,7 @@ object LocalBundlePatcher {
                 ok = false,
                 isStub = false,
                 outputFile = null,
-                message = "Ukuran aset patch tidak valid ($patchedSize != ${GameBundleConstants.KNOWN_PATCHED_SIZE_BYTES} byte).",
+                message = "Invalid patch asset size ($patchedSize != ${GameBundleConstants.KNOWN_PATCHED_SIZE_BYTES} bytes).",
             )
         }
 
@@ -129,7 +129,7 @@ object LocalBundlePatcher {
                 ok = false,
                 isStub = false,
                 outputFile = null,
-                message = "Hash SHA-256 aset patch tidak valid (${patchedSha.take(12)}...).",
+                message = "Invalid patch asset SHA-256 (${patchedSha.take(12)}...).",
             )
         }
 
@@ -137,7 +137,7 @@ object LocalBundlePatcher {
             ok = true,
             isStub = false,
             outputFile = outputPatchedFile,
-            message = "File patch Mode Offline terverifikasi dan siap dipasang.",
+            message = "Offline Mode patch verified and ready to apply.",
         )
     }
 

@@ -83,7 +83,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 exists = false,
                 sizeBytes = -1L,
                 sha256 = "",
-                error = "Shizuku belum siap ($status).",
+                error = "Shizuku is not ready ($status).",
             )
         }
         val svc = getOrBindService()
@@ -91,7 +91,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 exists = false,
                 sizeBytes = -1L,
                 sha256 = "",
-                error = "Gagal terhubung ke Shizuku UserService.",
+                error = "Failed to connect to Shizuku UserService.",
             )
         return try {
             val exists = svc.targetExists()
@@ -107,36 +107,36 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 exists = false,
                 sizeBytes = -1L,
                 sha256 = "",
-                error = "Gagal membaca info file via Shizuku: ${t.message}",
+                error = "Failed to read file info via Shizuku: ${t.message}",
             )
         }
     }
 
     override fun forceStopGame(): BackendOpResult {
         val svc = getOrBindService()
-            ?: return BackendOpResult(false, "Shizuku UserService belum terhubung.")
+            ?: return BackendOpResult(false, "Shizuku UserService is not connected.")
         return try {
             val exitCode = svc.forceStopGame()
             if (exitCode == 0) {
-                BackendOpResult(true, "Aplikasi game dihentikan.")
+                BackendOpResult(true, "Game process force-stopped.")
             } else {
-                BackendOpResult(false, "am force-stop keluar dengan kode $exitCode.")
+                BackendOpResult(false, "am force-stop exited with code $exitCode.")
             }
         } catch (t: Throwable) {
-            BackendOpResult(false, "Gagal force-stop game: ${t.message}")
+            BackendOpResult(false, "Failed to force-stop game: ${t.message}")
         }
     }
 
     override fun backupOriginalTo(destFile: File): BackendOpResult {
         val svc = getOrBindService()
-            ?: return BackendOpResult(false, "Shizuku UserService belum terhubung.")
+            ?: return BackendOpResult(false, "Shizuku UserService is not connected.")
         return try {
             if (!svc.targetExists()) {
-                return BackendOpResult(false, "logic.unity3d tidak ditemukan di perangkat.")
+                return BackendOpResult(false, "logic.unity3d not found on device.")
             }
             val totalSize = svc.getTargetSize()
             if (totalSize <= 0L) {
-                return BackendOpResult(false, "Ukuran logic.unity3d tidak valid ($totalSize byte).")
+                return BackendOpResult(false, "Invalid logic.unity3d size ($totalSize bytes).")
             }
 
             destFile.parentFile?.mkdirs()
@@ -148,7 +148,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 while (offset < totalSize) {
                     val toRead = minOf(CHUNK_SIZE.toLong(), totalSize - offset).toInt()
                     val chunk = svc.readTargetChunk(offset, toRead)
-                        ?: return BackendOpResult(false, "Gagal membaca potongan file pada offset $offset.")
+                        ?: return BackendOpResult(false, "Failed to read file chunk at offset $offset.")
                     if (chunk.isEmpty()) break
                     out.write(chunk)
                     offset += chunk.size
@@ -160,7 +160,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 tmpFile.delete()
                 return BackendOpResult(
                     false,
-                    "Ukuran salinan tidak cocok (${tmpFile.length()} != $totalSize).",
+                    "Copied file size mismatch (${tmpFile.length()} != $totalSize).",
                 )
             }
             if (destFile.exists() && !tmpFile.renameTo(destFile)) {
@@ -170,18 +170,18 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 tmpFile.copyTo(destFile, overwrite = true)
                 tmpFile.delete()
             }
-            BackendOpResult(true, "File berhasil disalin ($totalSize byte).")
+            BackendOpResult(true, "File copied successfully ($totalSize bytes).")
         } catch (t: Throwable) {
-            BackendOpResult(false, "Gagal menyalin logic.unity3d: ${t.message}")
+            BackendOpResult(false, "Failed to copy logic.unity3d: ${t.message}")
         }
     }
 
     override fun writePatchedFrom(sourceFile: File): BackendOpResult {
-        return streamFileToTarget(sourceFile, "menulis file patch")
+        return streamFileToTarget(sourceFile, "writing patch file")
     }
 
     override fun restoreOriginalFrom(backupFile: File): BackendOpResult {
-        return streamFileToTarget(backupFile, "mengembalikan cadangan asli")
+        return streamFileToTarget(backupFile, "restoring original backup")
     }
 
     override fun release() {
@@ -196,13 +196,13 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
 
     private fun streamFileToTarget(sourceFile: File, actionLabel: String): BackendOpResult {
         if (!sourceFile.isFile || sourceFile.length() <= 0L) {
-            return BackendOpResult(false, "File sumber ${sourceFile.name} tidak valid.")
+            return BackendOpResult(false, "Invalid source file ${sourceFile.name}.")
         }
         val svc = getOrBindService()
-            ?: return BackendOpResult(false, "Shizuku UserService belum terhubung.")
+            ?: return BackendOpResult(false, "Shizuku UserService is not connected.")
         return try {
             if (!svc.beginWriteTarget()) {
-                return BackendOpResult(false, "Gagal membuka file sementara target via Shizuku.")
+                return BackendOpResult(false, "Failed to open temporary target file via Shizuku.")
             }
             val buf = ByteArray(CHUNK_SIZE)
             BufferedInputStream(FileInputStream(sourceFile)).use { input ->
@@ -212,21 +212,21 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                     val chunk = if (read == buf.size) buf else buf.copyOf(read)
                     if (!svc.writeTargetChunk(chunk)) {
                         svc.abortWriteTarget()
-                        return BackendOpResult(false, "Gagal menulis chunk saat $actionLabel.")
+                        return BackendOpResult(false, "Failed to write chunk while $actionLabel.")
                     }
                 }
             }
             if (!svc.commitWriteTarget()) {
                 svc.abortWriteTarget()
-                return BackendOpResult(false, "Gagal commit file target saat $actionLabel.")
+                return BackendOpResult(false, "Failed to commit target file while $actionLabel.")
             }
-            BackendOpResult(true, "Berhasil $actionLabel.")
+            BackendOpResult(true, "Completed $actionLabel.")
         } catch (t: Throwable) {
             try {
                 svc.abortWriteTarget()
             } catch (_: Throwable) {
             }
-            BackendOpResult(false, "Error saat $actionLabel: ${t.message}")
+            BackendOpResult(false, "Error while $actionLabel: ${t.message}")
         }
     }
 

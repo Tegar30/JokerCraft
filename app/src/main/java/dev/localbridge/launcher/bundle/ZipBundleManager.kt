@@ -65,7 +65,7 @@ class ZipBundleManager(
         val extractedEntries = mutableSetOf<String>()
 
         val rawStream = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("Tidak dapat membuka file ZIP yang dipilih.")
+            ?: throw IllegalStateException("Cannot open the selected ZIP file.")
 
         rawStream.use { raw ->
             DigestInputStream(BufferedInputStream(raw), md).use { digestIn ->
@@ -80,7 +80,7 @@ class ZipBundleManager(
                         if (!canonicalTarget.startsWith(canonicalStaging + File.separator) &&
                             canonicalTarget != canonicalStaging
                         ) {
-                            throw SecurityException("Path traversal (Zip Slip) terdeteksi: ${entry.name}")
+                            throw SecurityException("Path traversal (Zip Slip) detected: ${entry.name}")
                         }
                         if (entry.isDirectory) {
                             target.mkdirs()
@@ -107,7 +107,7 @@ class ZipBundleManager(
 
         if (extractedEntries.isEmpty()) {
             stagingDir.deleteRecursively()
-            throw IllegalArgumentException("Arsip ZIP kosong.")
+            throw IllegalArgumentException("ZIP archive is empty.")
         }
 
         val hasOfflineServer = File(stagingDir, "offline_server.py").isFile
@@ -117,7 +117,7 @@ class ZipBundleManager(
         if (!hasOfflineServer || !hasStatic) {
             stagingDir.deleteRecursively()
             throw IllegalArgumentException(
-                "Struktur ZIP tidak valid: offline_server.py dan folder static/ wajib ada."
+                "Invalid ZIP structure: offline_server.py and static/ folder are required."
             )
         }
 
@@ -134,7 +134,7 @@ class ZipBundleManager(
             if (!isActiveBundleValid()) {
                 stagingDir.deleteRecursively()
                 throw IllegalStateException(
-                    "Paket code_only membutuhkan paket full dasar (decoded_tables/) terpasang terlebih dahulu."
+                    "A code_only bundle requires a base full bundle (decoded_tables/) installed first."
                 )
             }
             val installedFullVersion = currentMeta?.fullVersion?.takeIf { it.isNotBlank() }
@@ -145,7 +145,7 @@ class ZipBundleManager(
             ) {
                 stagingDir.deleteRecursively()
                 throw IllegalStateException(
-                    "Paket code_only membutuhkan paket full versi $minFullVersion (terpasang: $installedFullVersion). Import ace_server_full_$minFullVersion.zip terlebih dahulu."
+                    "This code_only bundle requires full bundle version $minFullVersion (installed: $installedFullVersion). Import ace_server_full_$minFullVersion.zip first."
                 )
             }
             bundleType = "code_only"
@@ -270,11 +270,11 @@ class ZipBundleManager(
     private fun validateSafeZipEntryName(rawName: String): String {
         val norm = rawName.replace('\\', '/').trimStart()
         if (norm.isEmpty() || norm.startsWith("/") || norm.contains(":")) {
-            throw SecurityException("Nama entry ZIP absolut/tidak valid: $rawName")
+            throw SecurityException("Absolute or invalid ZIP entry name: $rawName")
         }
         val segments = norm.split('/').filter { it.isNotEmpty() }
         if (segments.any { it == ".." || it == "." }) {
-            throw SecurityException("Segmen path terlarang di ZIP: $rawName")
+            throw SecurityException("Forbidden path segment in ZIP: $rawName")
         }
         return segments.joinToString("/")
     }
