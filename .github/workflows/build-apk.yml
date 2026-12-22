@@ -74,6 +74,25 @@ jobs:
             echo "has_release=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Download bundled offline patch asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/patches
+          gh release download patch-assets-1313937131 \
+            --repo "${{ github.repository }}" \
+            --pattern "logic_offline.unity3d" \
+            --dir app/src/main/assets/patches \
+            --clobber
+          EXPECTED_SHA="87a54f51611f94fa6fd1c9bf8e7a782e138fdce76352b83c163bd3641e700005"
+          ACTUAL_SHA=$(sha256sum app/src/main/assets/patches/logic_offline.unity3d | awk '{print $1}')
+          echo "Downloaded logic_offline.unity3d sha256=$ACTUAL_SHA"
+          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "ERROR: SHA-256 mismatch! Expected $EXPECTED_SHA, got $ACTUAL_SHA"
+            exit 1
+          fi
+
       - name: Build Release APK
         if: steps.sign_check.outputs.has_release == 'true'
         env:

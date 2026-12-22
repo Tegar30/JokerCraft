@@ -13,6 +13,7 @@ object GameBundleConstants {
     const val KNOWN_PATCHED_SIZE_BYTES = 12_672_328L
     const val KNOWN_PATCHED_SHA256 =
         "87a54f51611f94fa6fd1c9bf8e7a782e138fdce76352b83c163bd3641e700005"
+    const val PATCH_ASSET_PATH = "patches/logic_offline.unity3d"
 }
 
 enum class ShizukuStatus {

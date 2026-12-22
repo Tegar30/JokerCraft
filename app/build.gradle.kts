@@ -60,6 +60,10 @@ android {
     buildFeatures {
         aidl = true
     }
+
+    androidResources {
+        noCompress += "unity3d"
+    }
 }
 
 chaquopy {

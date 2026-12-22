@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootScrollView"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/surface_bg"
+    android:clipToPadding="false"
     android:fillViewport="true">
 
     <LinearLayout
@@ -300,9 +302,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
+                android:backgroundTint="@color/text_secondary"
                 android:hint="Custom Manifest URL (https://...)"
                 android:inputType="textUri"
                 android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary"
                 android:textSize="13sp" />
 
             <EditText
@@ -310,9 +315,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
+                android:backgroundTint="@color/text_secondary"
                 android:hint="Ed25519 Public Key Base64/Hex (kosong = nonaktif)"
                 android:inputType="textVisiblePassword"
                 android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary"
                 android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton

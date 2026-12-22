@@ -22,6 +22,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import dev.localbridge.launcher.R
 import dev.localbridge.launcher.bundle.ZipBundleManager
 import dev.localbridge.launcher.crypto.Ed25519Verifier
@@ -111,6 +113,23 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        val rootScrollView = findViewById<ScrollView>(R.id.rootScrollView)
+        val initialLeft = rootScrollView.paddingLeft
+        val initialTop = rootScrollView.paddingTop
+        val initialRight = rootScrollView.paddingRight
+        val initialBottom = rootScrollView.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(rootScrollView) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(
+                initialLeft + bars.left,
+                initialTop + bars.top,
+                initialRight + bars.right,
+                initialBottom + bars.bottom,
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(rootScrollView)
+
         prefs = LauncherPrefs(this)
         bundleManager = ZipBundleManager(this, prefs)
         bundleManager.ensureDirectories()
@@ -168,7 +187,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btnPatchOffline).setOnClickListener {
-            runGameBundleAction("Memeriksa patch lokal...") {
+            runGameBundleAction("Memasang Mode Offline...") {
                 gameBundleManager.applyOfflinePatch()
             }
         }

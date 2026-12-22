@@ -22,6 +22,8 @@ keystore.properties
 
 # Never commit game assets, captures, saves, or runtime secrets
 *.bin
+*.unity3d
+app/src/main/assets/patches/
 decoded_tables/
 offline_save.json
 profile_state.json

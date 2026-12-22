@@ -45,7 +45,6 @@ class GameBundleManager(context: Context) {
     private val appContext = context.applicationContext
     private val backupDir = File(appContext.filesDir, "game_backup")
     private val backupFile = File(backupDir, "logic_orig.unity3d")
-    private val patchedTempFile = File(backupDir, "logic_patched.unity3d")
     private val metaFile = File(backupDir, "backup_meta.json")
 
     private val backend: BundleAccessBackend =
@@ -234,59 +233,68 @@ class GameBundleManager(context: Context) {
             )
         }
 
-        val patchRes = LocalBundlePatcher.patchCopy(
-            sourceOrigFile = backupFile,
-            outputPatchedFile = patchedTempFile,
-            expectedOrigSizeBytes = meta.sizeBytes,
-            expectedOrigSha256 = meta.sha256,
-        )
-        if (!patchRes.ok || patchRes.outputFile == null) {
-            return GameBundleActionResult(
-                ok = false,
-                message = patchRes.message,
+        val tempPatchFile = File(appContext.cacheDir, "logic_offline_patch.unity3d")
+        return try {
+            val patchRes = LocalBundlePatcher.patchCopy(
+                context = appContext,
+                sourceOrigFile = backupFile,
+                outputPatchedFile = tempPatchFile,
+                expectedOrigSizeBytes = meta.sizeBytes,
+                expectedOrigSha256 = meta.sha256,
+            )
+            if (!patchRes.ok || patchRes.outputFile == null) {
+                return GameBundleActionResult(
+                    ok = false,
+                    message = patchRes.message,
+                    snapshot = getSnapshot(),
+                )
+            }
+
+            val stopRes = backend.forceStopGame()
+            if (!stopRes.ok) {
+                return GameBundleActionResult(
+                    ok = false,
+                    message = "Gagal menghentikan game sebelum pasang patch: ${stopRes.message}",
+                    snapshot = getSnapshot(),
+                )
+            }
+
+            val patchedFile = patchRes.outputFile
+            val patchedSize = patchedFile.length()
+            val patchedSha = LocalBundlePatcher.computeSha256(patchedFile)
+
+            val writeRes = backend.writePatchedFrom(patchedFile)
+            if (!writeRes.ok) {
+                return GameBundleActionResult(
+                    ok = false,
+                    message = "Gagal menulis file Mode Offline: ${writeRes.message}",
+                    snapshot = getSnapshot(),
+                )
+            }
+
+            val verifyInfo = backend.inspectTargetFile()
+            if (!verifyInfo.exists ||
+                verifyInfo.sizeBytes != GameBundleConstants.KNOWN_PATCHED_SIZE_BYTES ||
+                !verifyInfo.sha256.equals(GameBundleConstants.KNOWN_PATCHED_SHA256, ignoreCase = true)
+            ) {
+                return GameBundleActionResult(
+                    ok = false,
+                    message = "Verifikasi file Mode Offline di folder game gagal.",
+                    snapshot = getSnapshot(),
+                )
+            }
+
+            writeBackupMetadata(meta.copy(lastPatchedSha256 = patchedSha))
+            GameBundleActionResult(
+                ok = true,
+                message = "Mode Offline terpasang (${patchedSize} byte).",
                 snapshot = getSnapshot(),
             )
+        } finally {
+            if (tempPatchFile.exists()) {
+                tempPatchFile.delete()
+            }
         }
-
-        val stopRes = backend.forceStopGame()
-        if (!stopRes.ok) {
-            return GameBundleActionResult(
-                ok = false,
-                message = "Gagal menghentikan game sebelum pasang patch: ${stopRes.message}",
-                snapshot = getSnapshot(),
-            )
-        }
-
-        val patchedFile = patchRes.outputFile
-        val patchedSize = patchedFile.length()
-        val patchedSha = LocalBundlePatcher.computeSha256(patchedFile)
-
-        val writeRes = backend.writePatchedFrom(patchedFile)
-        if (!writeRes.ok) {
-            return GameBundleActionResult(
-                ok = false,
-                message = "Gagal menulis file Mode Offline: ${writeRes.message}",
-                snapshot = getSnapshot(),
-            )
-        }
-
-        val verifyInfo = backend.inspectTargetFile()
-        if (!verifyInfo.exists || verifyInfo.sizeBytes != patchedSize ||
-            !verifyInfo.sha256.equals(patchedSha, ignoreCase = true)
-        ) {
-            return GameBundleActionResult(
-                ok = false,
-                message = "Verifikasi file Mode Offline di folder game gagal.",
-                snapshot = getSnapshot(),
-            )
-        }
-
-        writeBackupMetadata(meta.copy(lastPatchedSha256 = patchedSha))
-        return GameBundleActionResult(
-            ok = true,
-            message = "Mode Offline terpasang (${patchedSize} byte).",
-            snapshot = getSnapshot(),
-        )
     }
 
     fun restoreOriginal(): GameBundleActionResult {
