@@ -17,6 +17,7 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import dev.localbridge.launcher.R
 import dev.localbridge.launcher.data.LauncherPrefs
+import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.ui.MainActivity
 import java.io.File
 import java.util.concurrent.Executors
@@ -43,10 +44,11 @@ class ServerForegroundService : Service() {
             }
             ACTION_START, null -> {
                 val intentPin = intent?.getStringExtra(EXTRA_ADMIN_PIN)
+                val intentAdminPort = intent?.getIntExtra(EXTRA_ADMIN_PORT, -1)?.takeIf { it in 1..65535 }
                 startAsForeground()
                 acquireWakeLock()
                 executor.execute {
-                    bootPythonServer(intentPin)
+                    bootPythonServer(intentPin, intentAdminPort)
                 }
                 return START_NOT_STICKY
             }
@@ -137,7 +139,7 @@ class ServerForegroundService : Service() {
         }
     }
 
-    private fun bootPythonServer(intentPin: String? = null) {
+    private fun bootPythonServer(intentPin: String? = null, intentAdminPort: Int? = null) {
         if (isStopping) return
         val codeDir = File(filesDir, "server_code/active")
         val dataDir = File(filesDir, "user_data")
@@ -163,6 +165,7 @@ class ServerForegroundService : Service() {
                 codeDir.absolutePath,
                 dataDir.absolutePath,
                 pin,
+                intentAdminPort ?: PortProbe.ADMIN_PORT,
             ).toString()
             appendServiceLog(dataDir, "STARTED: $resultJson")
         } catch (t: Throwable) {
@@ -226,16 +229,18 @@ class ServerForegroundService : Service() {
         const val ACTION_START = "dev.localbridge.launcher.action.START"
         const val ACTION_STOP = "dev.localbridge.launcher.action.STOP"
         const val EXTRA_ADMIN_PIN = "dev.localbridge.launcher.extra.ADMIN_PIN"
+        const val EXTRA_ADMIN_PORT = "dev.localbridge.launcher.extra.ADMIN_PORT"
         private const val CHANNEL_ID = "local_server_channel"
         private const val NOTIFICATION_ID = 4101
         private const val WAKE_LOCK_TAG = "LocalServerLauncher::ServerWakeLock"
 
-        fun start(context: Context, adminPin: String? = null) {
+        fun start(context: Context, adminPin: String? = null, adminPort: Int = PortProbe.ADMIN_PORT) {
             val intent = Intent(context, ServerForegroundService::class.java).apply {
                 action = ACTION_START
                 if (!adminPin.isNullOrBlank()) {
                     putExtra(EXTRA_ADMIN_PIN, adminPin)
                 }
+                putExtra(EXTRA_ADMIN_PORT, adminPort)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

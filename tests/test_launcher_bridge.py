@@ -1,6 +1,7 @@
 """Unit tests for launcher_bridge.py using a pure-Python mock AndroidAesBridge."""
 from __future__ import annotations
 
+import os
 import pathlib
 import sys
 import unittest
@@ -114,6 +115,39 @@ class LauncherBridgeTests(unittest.TestCase):
                 self.mock_server.encrypt_fn(payload)
             with self.assertRaises(ValueError):
                 self.mock_server.decrypt_fn(payload)
+
+
+class AdminPortTests(unittest.TestCase):
+    def test_env_override(self) -> None:
+        old = os.environ.get("ACE_ADMIN_PORT")
+        os.environ["ACE_ADMIN_PORT"] = "19999"
+        try:
+            self.assertEqual(launcher_bridge._resolve_admin_port(), 19999)
+        finally:
+            if old is None:
+                os.environ.pop("ACE_ADMIN_PORT", None)
+            else:
+                os.environ["ACE_ADMIN_PORT"] = old
+
+    def test_out_of_range_env_falls_back(self) -> None:
+        old = os.environ.get("ACE_ADMIN_PORT")
+        try:
+            for bad in ("0", "65536", "-1", "abc", ""):
+                os.environ["ACE_ADMIN_PORT"] = bad
+                self.assertEqual(launcher_bridge._resolve_admin_port(), 18081)
+        finally:
+            if old is None:
+                os.environ.pop("ACE_ADMIN_PORT", None)
+            else:
+                os.environ["ACE_ADMIN_PORT"] = old
+
+    def test_default_avoids_8080(self) -> None:
+        old = os.environ.pop("ACE_ADMIN_PORT", None)
+        try:
+            self.assertEqual(launcher_bridge._resolve_admin_port(), 18081)
+        finally:
+            if old is not None:
+                os.environ["ACE_ADMIN_PORT"] = old
 
 
 if __name__ == "__main__":

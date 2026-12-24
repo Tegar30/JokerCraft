@@ -41,7 +41,18 @@ def _register_android_jce_aes(offline_server_mod, bridge_cls=None) -> str:
     return str(offline_server_mod.get_crypto_backend_name())
 
 
-def start_embedded_server(code_dir: str, data_dir: str, admin_pin: str) -> str:
+def _resolve_admin_port() -> int:
+    """Admin UI port: ACE_ADMIN_PORT env (1-65535) when valid, else 18081.
+    18081 is the default to avoid port conflicts with other local services."""
+    raw = os.environ.get("ACE_ADMIN_PORT", "").strip()
+    if raw.isdigit():
+        val = int(raw)
+        if 1 <= val <= 65535:
+            return val
+    return 18081
+
+
+def start_embedded_server(code_dir: str, data_dir: str, admin_pin: str, admin_port: int | None = None) -> str:
     """Configure environment, register AES-128-CBC bridge, and start offline_server."""
     code_path = str(Path(code_dir).resolve())
     data_path = str(Path(data_dir).resolve())
@@ -62,12 +73,13 @@ def start_embedded_server(code_dir: str, data_dir: str, admin_pin: str) -> str:
     backend_name = _register_android_jce_aes(offline_server)
     print(f"[LAUNCHER] AES-128-CBC crypto backend: {backend_name}", flush=True)
 
+    admin_port = admin_port if admin_port is not None else _resolve_admin_port()
     info = offline_server.start_server(
         host="127.0.0.1",
         login_port=3000,
         game_port=4000,
         admin_host="127.0.0.1",
-        admin_port=8080,
+        admin_port=admin_port,
         code_dir=code_path,
         data_dir=data_path,
         embedded=True,
