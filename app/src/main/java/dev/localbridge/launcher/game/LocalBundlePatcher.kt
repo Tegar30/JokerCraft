@@ -11,7 +11,6 @@ import java.security.MessageDigest
 
 data class PatchResult(
     val ok: Boolean,
-    val isStub: Boolean,
     val outputFile: File?,
     val message: String,
 )
@@ -32,7 +31,6 @@ object LocalBundlePatcher {
         if (!sourceOrigFile.isFile || sourceOrigFile.length() <= 0L) {
             return PatchResult(
                 ok = false,
-                isStub = false,
                 outputFile = null,
                 message = "Original backup logic_orig.unity3d not found. Run Backup Original first.",
             )
@@ -42,7 +40,6 @@ object LocalBundlePatcher {
         if (expectedOrigSizeBytes > 0L && actualSize != expectedOrigSizeBytes) {
             return PatchResult(
                 ok = false,
-                isStub = false,
                 outputFile = null,
                 message = "Original backup size does not match metadata ($actualSize != $expectedOrigSizeBytes bytes).",
             )
@@ -50,7 +47,6 @@ object LocalBundlePatcher {
         if (actualSize != GameBundleConstants.KNOWN_ORIG_SIZE_BYTES) {
             return PatchResult(
                 ok = false,
-                isStub = false,
                 outputFile = null,
                 message = "Original backup size does not match the supported game version ($actualSize != ${GameBundleConstants.KNOWN_ORIG_SIZE_BYTES} bytes).",
             )
@@ -62,7 +58,6 @@ object LocalBundlePatcher {
         ) {
             return PatchResult(
                 ok = false,
-                isStub = false,
                 outputFile = null,
                 message = "Original backup SHA-256 does not match metadata.",
             )
@@ -70,7 +65,6 @@ object LocalBundlePatcher {
         if (!actualSha.equals(GameBundleConstants.KNOWN_ORIG_SHA256, ignoreCase = true)) {
             return PatchResult(
                 ok = false,
-                isStub = false,
                 outputFile = null,
                 message = "Original backup SHA-256 does not match the supported bundle (${actualSha.take(12)}...).",
             )
@@ -97,7 +91,6 @@ object LocalBundlePatcher {
             outputPatchedFile.delete()
             return PatchResult(
                 ok = false,
-                isStub = false,
                 outputFile = null,
                 message = "Bundled patch asset ${GameBundleConstants.PATCH_ASSET_PATH} is missing from this APK.",
             )
@@ -105,7 +98,6 @@ object LocalBundlePatcher {
             outputPatchedFile.delete()
             return PatchResult(
                 ok = false,
-                isStub = false,
                 outputFile = null,
                 message = "Failed to read bundled patch asset from APK: ${e.message ?: "I/O error"}.",
             )
@@ -116,7 +108,6 @@ object LocalBundlePatcher {
             outputPatchedFile.delete()
             return PatchResult(
                 ok = false,
-                isStub = false,
                 outputFile = null,
                 message = "Invalid patch asset size ($patchedSize != ${GameBundleConstants.KNOWN_PATCHED_SIZE_BYTES} bytes).",
             )
@@ -127,7 +118,6 @@ object LocalBundlePatcher {
             outputPatchedFile.delete()
             return PatchResult(
                 ok = false,
-                isStub = false,
                 outputFile = null,
                 message = "Invalid patch asset SHA-256 (${patchedSha.take(12)}...).",
             )
@@ -135,7 +125,6 @@ object LocalBundlePatcher {
 
         return PatchResult(
             ok = true,
-            isStub = false,
             outputFile = outputPatchedFile,
             message = "Offline Mode patch verified and ready to apply.",
         )

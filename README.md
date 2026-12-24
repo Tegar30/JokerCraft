@@ -1,9 +1,9 @@
-# JokerCraft Launcher (`0.5.0-beta`)
+# ACECRAFT Offline Launcher (`0.5.1-beta`)
 
-Android Foreground Service + Chaquopy launcher for running the local Python server on `127.0.0.1` (ports `3000`, `4000`, and Admin UI `8080`) in an isolated `:server` process, with Shizuku-based offline bundle management.
+Android Foreground Service + Chaquopy launcher for running the local Python server on `127.0.0.1` (ports `3000`, `4000`, and Admin UI `18081`) in an isolated `:server` process, with Shizuku-based offline bundle management.
 
 ## Version & Build Specs
-- **App Version:** `0.5.0-beta` (`versionCode 1`)
+- **App Version:** `0.5.1-beta` (`versionCode 2`)
 - **Gradle / AGP / Kotlin:** `8.11.1` / `8.7.3` / `2.0.21`
 - **Chaquopy:** `16.1.0` (Python `3.11`)
 - **ABIs:** `arm64-v8a`, `armeabi-v7a` (`minSdk 24`, `targetSdk 35`)
@@ -13,7 +13,7 @@ Android Foreground Service + Chaquopy launcher for running the local Python serv
 > If `zstandard` wheels for `armeabi-v7a` ever fail to resolve on GitHub Actions, change `abiFilters += listOf("arm64-v8a", "armeabi-v7a")` in `app/build.gradle.kts` to `abiFilters += listOf("arm64-v8a")`.
 
 ## Downloads
-Signed release APKs (`JokerCraft-Launcher-v*.apk`) and `SHA256SUMS.txt` are published on the [GitHub Releases](https://github.com/Tegar30/JokerCraft/releases) page.
+Signed release APKs (`ACECRAFT-Offline-Launcher-v*.apk`) and `SHA256SUMS.txt` are published on the [GitHub Releases](https://github.com/Tegar30/JokerCraft/releases) page.
 
 Server bundles (`ace_server_full_*.zip`, `ace_server_code_*.zip`) and game assets are not stored in the Git tree; they are attached separately or distributed directly.
 
@@ -25,10 +25,13 @@ Server bundles (`ace_server_full_*.zip`, `ace_server_code_*.zip`) and game asset
 - **Game Version:** Official Play Store `com.vizta.wefly` `vCode 1313937131`.
 
 ### Server Setup
-1. Open **JokerCraft Launcher** and tap **Unrestricted Battery** to prevent OEM battery savers (Samsung, Xiaomi, Oppo, Vivo) from killing `:server`.
+1. Open **ACECRAFT Offline Launcher** and tap **Unrestricted Battery** to prevent OEM battery savers (Samsung, Xiaomi, Oppo, Vivo) from killing `:server`.
 2. Tap **Import ZIP (Full / Code Only)** and select `ace_server_full_<version>.zip` for initial setup (or `ace_server_code_<version>.zip` for code-only updates).
-3. Tap **Start Server** and wait until ports `3000: ON | 4000: ON | 8080: ON` appear.
-4. Tap **Open Admin UI (127.0.0.1:8080)** and use **Copy PIN** to sign in.
+3. Tap **Start Server** and wait until ports `3000: ON | 4000: ON | 18081: ON` appear.
+4. Tap **Open Admin UI (127.0.0.1:18081)** and use **Copy PIN** to sign in.
+
+### Admin UI Port
+The Admin UI binds to `127.0.0.1:18081` by default to avoid conflicts with other local services on port `8080`. Set the environment variable `ACE_ADMIN_PORT` (valid range `1`–`65535`) to override; out-of-range or invalid values fall back to `18081`.
 
 ### Enable Offline Mode
 1. Tap **Request Shizuku Permission** and allow access.
@@ -59,8 +62,8 @@ The GitHub Release tag `patch-assets-1313937131` stores `logic_offline.unity3d`,
 
 ### Publishing a New Launcher Release
 1. Bump `versionName` and `versionCode` in `app/build.gradle.kts` and push to `main`.
-2. Create and push a version tag (for example, `v0.5.1-beta`).
-3. GitHub Actions will build the signed APK, verify `logic_offline.unity3d` SHA-256, and publish `JokerCraft-Launcher-<tag>.apk` + `SHA256SUMS.txt` to **Releases**.
+2. Create and push a version tag (for example, `v0.5.2-beta`).
+3. GitHub Actions will build the signed APK, verify `logic_offline.unity3d` SHA-256, and publish `ACECRAFT-Offline-Launcher-<tag>.apk` + `SHA256SUMS.txt` to **Releases**.
 
 ### Updating for a Newer Game Version (`> vCode 1313937131`)
 1. Generate a new offline patch matching the updated official `logic.unity3d`.

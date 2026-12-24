@@ -10,52 +10,72 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:minHeight="56dp"
         android:background="@color/bg_surface"
         android:elevation="2dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="8dp">
+        android:paddingVertical="4dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBackMain"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:ellipsize="end"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:maxLines="1"
-            android:text="Close"
+            android:text="@string/webview_close"
             android:textColor="@color/accent_primary_light"
             app:cornerRadius="10dp" />
 
-        <TextView
-            android:id="@+id/tvToolbarPin"
+        <LinearLayout
+            android:id="@+id/pinToggleContainer"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:minHeight="48dp"
+            android:background="?attr/selectableItemBackground"
             android:clickable="true"
+            android:contentDescription="@string/cd_toggle_pin"
             android:focusable="true"
-            android:fontFamily="monospace"
             android:gravity="center"
-            android:maxLines="1"
-            android:paddingVertical="6dp"
-            android:text="PIN: ••••••"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp">
+
+            <TextView
+                android:id="@+id/tvToolbarPin"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="@string/webview_pin_hidden"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/ivToolbarPinEye"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_visibility"
+                app:tint="@color/text_secondary" />
+        </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnToolbarCopyPin"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:ellipsize="end"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:maxLines="1"
-            android:text="Copy PIN"
+            android:text="@string/webview_copy_pin"
             android:textColor="@color/accent_primary_light"
             app:backgroundTint="@color/bg_surface_alt"
             app:cornerRadius="10dp" />
@@ -102,7 +122,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Admin UI Unavailable"
+                    android:text="@string/webview_error_title"
                     android:textColor="@color/text_primary"
                     android:textSize="17sp"
                     android:textStyle="bold" />
@@ -113,24 +133,60 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:gravity="center"
-                    android:text="Unable to connect to 127.0.0.1:8080. Make sure the server is running."
+                    android:text="@string/webview_error_msg"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="14sp" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnWebViewRetry"
-                    android:layout_width="wrap_content"
-                    android:layout_height="46dp"
+                <TextView
+                    android:id="@+id/tvWebViewErrorTech"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text=""
+                    android:textColor="@color/text_muted"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:ellipsize="end"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:maxLines="1"
-                    android:paddingHorizontal="24dp"
-                    android:text="Retry"
-                    android:textColor="@color/text_primary"
-                    app:backgroundTint="@color/accent_primary"
-                    app:cornerRadius="10dp" />
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnWebViewBack"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:maxLines="1"
+                        android:text="@string/webview_back"
+                        android:textColor="@color/text_primary"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/border_subtle"
+                        app:strokeWidth="1dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnWebViewRetry"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:maxLines="1"
+                        android:text="@string/webview_retry"
+                        android:textColor="@color/text_primary"
+                        app:backgroundTint="@color/accent_primary"
+                        app:cornerRadius="10dp" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

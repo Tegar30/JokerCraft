@@ -1,9 +1,93 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JokerCraft Launcher</string>
-    <string name="notif_channel_name">Local Server Service</string>
-    <string name="notif_channel_desc">Local server background service status</string>
-    <string name="notif_title">Local Server Active</string>
-    <string name="notif_text">Ports 3000, 4000, 8080 running on 127.0.0.1</string>
+    <string name="app_name">ACECRAFT Offline</string>
+    <string name="notif_channel_name">Offline Server</string>
+    <string name="notif_channel_desc">Shows when the ACECRAFT Offline server is active</string>
+    <string name="notif_title">ACECRAFT Offline Active</string>
+    <string name="notif_text">Local game server is running</string>
     <string name="action_stop">Stop</string>
+
+    <!-- Header & Status -->
+    <string name="status_running">Running</string>
+    <string name="status_starting">Starting…</string>
+    <string name="status_stopped">Offline</string>
+    <string name="status_partial">Partial</string>
+    <string name="cd_dismiss_banner">Dismiss status message</string>
+
+    <!-- Quick Setup Card -->
+    <string name="setup_title">Quick Setup</string>
+    <string name="setup_ready_summary">Setup complete · Offline mode active</string>
+    <string name="setup_manage">Manage</string>
+    <string name="setup_hide">Hide</string>
+    <string name="setup_badge_ready">Ready</string>
+    <string name="setup_badge_steps">%1$d / 3</string>
+    <string name="cd_toggle_setup">Expand or collapse setup steps</string>
+    <string name="setup_step1_title">1. Server Package</string>
+    <string name="setup_step2_title">2. File Access Permission</string>
+    <string name="setup_step3_title">3. Offline Game Mode</string>
+    <string name="setup_file_access_label">File Access</string>
+    <string name="setup_game_mode_label">Game Mode</string>
+
+    <!-- Bundle & Setup Buttons -->
+    <string name="btn_import_zip">Import Server Package (ZIP)</string>
+    <string name="btn_grant_permission">Grant Permission</string>
+    <string name="btn_grant_shizuku">Grant Shizuku Access</string>
+    <string name="btn_grant_storage">Grant Storage Access</string>
+    <string name="btn_backup">Backup Game</string>
+    <string name="btn_enable_offline">Enable Offline</string>
+    <string name="btn_restore_original">Restore Original Game</string>
+
+    <!-- Server Hero Card -->
+    <string name="server_card_title">Offline Server</string>
+    <string name="server_hint_ready">Ready to play offline or edit your account</string>
+    <string name="server_hint_stopped">Start the server before opening the game</string>
+    <string name="server_hint_partial">Some services are still starting</string>
+    <string name="port_login">Login</string>
+    <string name="port_game">Game</string>
+    <string name="port_admin">Admin</string>
+    <string name="label_admin_pin">Admin PIN</string>
+    <string name="cd_toggle_pin">Show or hide PIN</string>
+    <string name="btn_copy">Copy</string>
+    <string name="btn_start_server">Start Offline Server</string>
+    <string name="btn_open_admin">Open Account Manager</string>
+    <string name="btn_stop_server">Stop Server</string>
+
+    <!-- Tools & Maintenance Card -->
+    <string name="tools_card_title">Tools &amp; Maintenance</string>
+    <string name="btn_battery">Background Mode</string>
+    <string name="btn_view_logs">View Logs</string>
+
+    <!-- OTA Card -->
+    <string name="ota_card_title">Advanced: Online Updates</string>
+    <string name="ota_disabled">Off</string>
+    <string name="ota_configured">Active</string>
+    <string name="hint_manifest_url">Update Manifest URL</string>
+    <string name="helper_manifest_url">HTTPS address (https://…)</string>
+    <string name="hint_pub_key">Verification Key (Optional)</string>
+    <string name="helper_pub_key">Base64 or Hex key; leave empty to disable</string>
+    <string name="btn_save_ota">Save Update Settings</string>
+    <string name="cd_toggle_ota">Expand or collapse online update settings</string>
+
+    <!-- Dialogs -->
+    <string name="dialog_logs_title">Server Logs</string>
+    <string name="dialog_copy_log">Copy Logs</string>
+    <string name="dialog_close">Close</string>
+    <string name="dialog_overwrite_title">Replace Saved Backup?</string>
+    <string name="dialog_overwrite_msg">A backup of the original game file already exists. Replace it with the current file?</string>
+    <string name="dialog_overwrite_confirm">Replace</string>
+    <string name="dialog_restore_title">Restore Original Game?</string>
+    <string name="dialog_restore_msg">This will switch the game back to its original online file using your saved backup.</string>
+    <string name="dialog_restore_confirm">Restore</string>
+    <string name="dialog_cancel">Cancel</string>
+
+    <!-- AdminWebViewActivity -->
+    <string name="webview_close">Close</string>
+    <string name="webview_copy_pin">Copy PIN</string>
+    <string name="webview_pin_hidden">PIN: ••••••</string>
+    <string name="webview_pin_shown">PIN: %1$s</string>
+    <string name="webview_error_title">Account Manager Unavailable</string>
+    <string name="webview_error_msg">The offline server isn\'t running yet. Go back to start the server, then try again.</string>
+    <string name="webview_retry">Retry</string>
+    <string name="webview_back">Back</string>
+    <string name="toast_pin_copied">PIN copied</string>
 </resources>

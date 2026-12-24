@@ -3,27 +3,27 @@
     <!-- Base & Surfaces -->
     <color name="bg_base">#110E19</color>
     <color name="bg_surface">#1A1526</color>
-    <color name="bg_surface_alt">#241D35</color>
-    <color name="border_subtle">#2F2644</color>
+    <color name="bg_surface_alt">#251E38</color>
+    <color name="border_subtle">#33294A</color>
 
     <!-- Text -->
-    <color name="text_primary">#F4F1F8</color>
-    <color name="text_secondary">#A99EC0</color>
-    <color name="text_muted">#74698B</color>
+    <color name="text_primary">#F5F2FA</color>
+    <color name="text_secondary">#C1B7D6</color>
+    <color name="text_muted">#9D92B8</color>
 
     <!-- Brand Accents -->
-    <color name="accent_primary">#7E46AD</color>
-    <color name="accent_primary_light">#B182DB</color>
+    <color name="accent_primary">#854CB8</color>
+    <color name="accent_primary_light">#C094EA</color>
 
     <!-- Semantic Status & Action Accents -->
-    <color name="accent_green">#2E9B3E</color>
-    <color name="accent_green_text">#54D66B</color>
-    <color name="accent_green_bg">#16331F</color>
-    <color name="accent_yellow">#F2B705</color>
-    <color name="accent_yellow_bg">#36280B</color>
-    <color name="accent_red">#C93B32</color>
-    <color name="accent_red_text">#F06A62</color>
-    <color name="accent_red_bg">#36181A</color>
+    <color name="accent_green">#2A9D5C</color>
+    <color name="accent_green_text">#3DD68C</color>
+    <color name="accent_green_bg">#133322</color>
+    <color name="accent_yellow">#F4B942</color>
+    <color name="accent_yellow_bg">#36290C</color>
+    <color name="accent_red">#D1433B</color>
+    <color name="accent_red_text">#F26D65</color>
+    <color name="accent_red_bg">#38181A</color>
     <color name="accent_blue">#6CB4E4</color>
     <color name="accent_orange">#EB7A24</color>
 

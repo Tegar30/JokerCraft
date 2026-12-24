@@ -58,9 +58,19 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private lateinit var progressBusy: ProgressBar
+    private lateinit var statusBanner: LinearLayout
+    private lateinit var tvStatusBanner: TextView
+    private lateinit var btnDismissBanner: ImageButton
+    private lateinit var setupHeader: LinearLayout
+    private lateinit var tvSetupTitle: TextView
+    private lateinit var tvSetupBadge: TextView
+    private lateinit var tvSetupToggle: TextView
+    private lateinit var ivSetupChevron: ImageView
+    private lateinit var setupContent: LinearLayout
     private lateinit var tvVersionBadge: TextView
     private lateinit var tvBundleInfo: TextView
     private lateinit var tvServerStatus: TextView
+    private lateinit var tvServerSubtitle: TextView
     private lateinit var tvPortsStatus: TextView
     private lateinit var tvPin: TextView
     private lateinit var btnTogglePin: ImageButton
@@ -71,7 +81,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnImportZip: MaterialButton
     private lateinit var btnBatterySettings: MaterialButton
     private lateinit var btnViewLogs: MaterialButton
-    private lateinit var tvActionMessage: TextView
     private lateinit var tvShizukuStatus: TextView
     private lateinit var tvLogicStatus: TextView
     private lateinit var tvGameBackupInfo: TextView
@@ -79,7 +88,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnBackupLogic: MaterialButton
     private lateinit var btnPatchOffline: MaterialButton
     private lateinit var btnRestoreLogic: MaterialButton
-    private lateinit var tvGameActionMessage: TextView
     private lateinit var etManifestUrl: EditText
     private lateinit var etEd25519PubKey: EditText
     private lateinit var btnSaveOtaSettings: MaterialButton
@@ -94,12 +102,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pillPort4000: LinearLayout
     private lateinit var dotPort4000: View
     private lateinit var tvPort4000: TextView
-    private lateinit var pillPort8080: LinearLayout
-    private lateinit var dotPort8080: View
-    private lateinit var tvPort8080: TextView
+    private lateinit var pillPortAdmin: LinearLayout
+    private lateinit var dotPortAdmin: View
+    private lateinit var tvPortAdmin: TextView
 
     private var isPinVisible = false
     private var isBusy = false
+    private var isSetupExpanded = true
+    private var hasUserToggledSetup = false
     private var isOtaExpanded = false
     private var lastPortsStatus = PortsStatus(false, false, false)
     private var lastGameSnapshot: GameBundleSnapshot? = null
@@ -118,12 +128,16 @@ class MainActivity : AppCompatActivity() {
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
             if (requestCode == SHIZUKU_PERM_REQUEST_CODE) {
                 mainHandler.post {
-                    setActionMessage(
-                        tvGameActionMessage,
+                    showStatusBanner(
                         if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                            "Shizuku permission granted."
+                            "File access permission granted."
                         } else {
-                            "Shizuku permission denied."
+                            "File access permission denied."
+                        },
+                        status = if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                            BannerStatus.SUCCESS
+                        } else {
+                            BannerStatus.ERROR
                         },
                     )
                     refreshGameBundleStatusAsync()
@@ -158,24 +172,31 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        val mainRootLayout = findViewById<LinearLayout>(R.id.mainRootLayout)
         val rootScrollView = findViewById<ScrollView>(R.id.rootScrollView)
-        val initialLeft = rootScrollView.paddingLeft
-        val initialTop = rootScrollView.paddingTop
-        val initialRight = rootScrollView.paddingRight
-        val initialBottom = rootScrollView.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(rootScrollView) { view, insets ->
+        val rootInitialLeft = mainRootLayout.paddingLeft
+        val rootInitialTop = mainRootLayout.paddingTop
+        val rootInitialRight = mainRootLayout.paddingRight
+        val scrollInitialBottom = rootScrollView.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(mainRootLayout) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
             )
             view.setPadding(
-                initialLeft + bars.left,
-                initialTop + bars.top,
-                initialRight + bars.right,
-                initialBottom + bars.bottom,
+                rootInitialLeft + bars.left,
+                rootInitialTop + bars.top,
+                rootInitialRight + bars.right,
+                view.paddingBottom,
+            )
+            rootScrollView.setPadding(
+                rootScrollView.paddingLeft,
+                rootScrollView.paddingTop,
+                rootScrollView.paddingRight,
+                scrollInitialBottom + bars.bottom,
             )
             insets
         }
-        ViewCompat.requestApplyInsets(rootScrollView)
+        ViewCompat.requestApplyInsets(mainRootLayout)
 
         prefs = LauncherPrefs(this)
         bundleManager = ZipBundleManager(this, prefs)
@@ -183,9 +204,19 @@ class MainActivity : AppCompatActivity() {
         gameBundleManager = GameBundleManager(this)
 
         progressBusy = findViewById(R.id.progressBusy)
+        statusBanner = findViewById(R.id.statusBanner)
+        tvStatusBanner = findViewById(R.id.tvStatusBanner)
+        btnDismissBanner = findViewById(R.id.btnDismissBanner)
+        setupHeader = findViewById(R.id.setupHeader)
+        tvSetupTitle = findViewById(R.id.tvSetupTitle)
+        tvSetupBadge = findViewById(R.id.tvSetupBadge)
+        tvSetupToggle = findViewById(R.id.tvSetupToggle)
+        ivSetupChevron = findViewById(R.id.ivSetupChevron)
+        setupContent = findViewById(R.id.setupContent)
         tvVersionBadge = findViewById(R.id.tvVersionBadge)
         tvBundleInfo = findViewById(R.id.tvBundleInfo)
         tvServerStatus = findViewById(R.id.tvServerStatus)
+        tvServerSubtitle = findViewById(R.id.tvServerSubtitle)
         tvPortsStatus = findViewById(R.id.tvPortsStatus)
         tvPin = findViewById(R.id.tvPin)
         btnTogglePin = findViewById(R.id.btnTogglePin)
@@ -196,7 +227,6 @@ class MainActivity : AppCompatActivity() {
         btnImportZip = findViewById(R.id.btnImportZip)
         btnBatterySettings = findViewById(R.id.btnBatterySettings)
         btnViewLogs = findViewById(R.id.btnViewLogs)
-        tvActionMessage = findViewById(R.id.tvActionMessage)
         tvShizukuStatus = findViewById(R.id.tvShizukuStatus)
         tvLogicStatus = findViewById(R.id.tvLogicStatus)
         tvGameBackupInfo = findViewById(R.id.tvGameBackupInfo)
@@ -204,7 +234,6 @@ class MainActivity : AppCompatActivity() {
         btnBackupLogic = findViewById(R.id.btnBackupLogic)
         btnPatchOffline = findViewById(R.id.btnPatchOffline)
         btnRestoreLogic = findViewById(R.id.btnRestoreLogic)
-        tvGameActionMessage = findViewById(R.id.tvGameActionMessage)
         etManifestUrl = findViewById(R.id.etManifestUrl)
         etEd25519PubKey = findViewById(R.id.etEd25519PubKey)
         btnSaveOtaSettings = findViewById(R.id.btnSaveOtaSettings)
@@ -219,9 +248,9 @@ class MainActivity : AppCompatActivity() {
         pillPort4000 = findViewById(R.id.pillPort4000)
         dotPort4000 = findViewById(R.id.dotPort4000)
         tvPort4000 = findViewById(R.id.tvPort4000)
-        pillPort8080 = findViewById(R.id.pillPort8080)
-        dotPort8080 = findViewById(R.id.dotPort8080)
-        tvPort8080 = findViewById(R.id.tvPort8080)
+        pillPortAdmin = findViewById(R.id.pillPortAdmin)
+        dotPortAdmin = findViewById(R.id.dotPortAdmin)
+        tvPortAdmin = findViewById(R.id.tvPortAdmin)
 
         tvVersionBadge.text = resolveVersionLabel()
         prefs.getOrCreateAdminPin()
@@ -232,6 +261,13 @@ class MainActivity : AppCompatActivity() {
         refreshBundleLabel()
         applyPortsStatus(lastPortsStatus)
 
+        btnDismissBanner.setOnClickListener {
+            showStatusBanner(null)
+        }
+        setupHeader.setOnClickListener {
+            hasUserToggledSetup = true
+            setSetupExpanded(!isSetupExpanded)
+        }
         btnTogglePin.setOnClickListener {
             isPinVisible = !isPinVisible
             renderPinDisplay()
@@ -272,7 +308,7 @@ class MainActivity : AppCompatActivity() {
             confirmAndBackupOriginal()
         }
         btnPatchOffline.setOnClickListener {
-            runGameBundleAction("Applying offline mode patch...") {
+            runGameBundleAction("Switching game to offline mode…") {
                 gameBundleManager.applyOfflinePatch()
             }
         }
@@ -354,13 +390,66 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setActionMessage(tv: TextView, message: String?) {
+    private fun showStatusBanner(
+        message: String?,
+        status: BannerStatus = BannerStatus.INFO,
+    ) {
         if (message.isNullOrBlank()) {
-            tv.text = ""
-            tv.visibility = View.GONE
+            tvStatusBanner.text = ""
+            statusBanner.visibility = View.GONE
+            return
+        }
+        tvStatusBanner.text = message
+        when (status) {
+            BannerStatus.ERROR -> {
+                statusBanner.setBackgroundResource(R.drawable.bg_pill_red)
+                tvStatusBanner.setTextColor(ContextCompat.getColor(this, R.color.accent_red_text))
+            }
+            BannerStatus.SUCCESS -> {
+                statusBanner.setBackgroundResource(R.drawable.bg_pill_green)
+                tvStatusBanner.setTextColor(ContextCompat.getColor(this, R.color.accent_green_text))
+            }
+            BannerStatus.INFO -> {
+                statusBanner.setBackgroundResource(R.drawable.bg_pin_box)
+                tvStatusBanner.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            }
+        }
+        statusBanner.visibility = View.VISIBLE
+    }
+
+    enum class BannerStatus { INFO, SUCCESS, ERROR }
+
+    private fun setSetupExpanded(expanded: Boolean) {
+        isSetupExpanded = expanded
+        setupContent.visibility = if (expanded) View.VISIBLE else View.GONE
+        ivSetupChevron.rotation = if (expanded) 180f else 0f
+        tvSetupToggle.text = getString(if (expanded) R.string.setup_hide else R.string.setup_manage)
+        updateSetupSummaryHeader()
+    }
+
+    private fun updateSetupSummaryHeader() {
+        val snap = lastGameSnapshot
+        val bundleReady = bundleManager.isActiveBundleValid()
+        val permReady = snap != null && (
+            snap.shizukuStatus == ShizukuStatus.READY ||
+                snap.shizukuStatus == ShizukuStatus.LEGACY_READY
+            )
+        val offlineReady = snap != null && snap.logicStatus == LogicFileStatus.OFFLINE_PATCHED
+        val completedSteps = listOf(bundleReady, permReady, offlineReady).count { it }
+        val allReady = completedSteps == 3
+
+        if (allReady) {
+            tvSetupBadge.text = getString(R.string.setup_badge_ready)
+            tvSetupBadge.setBackgroundResource(R.drawable.bg_pill_green)
+            tvSetupBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_green_text))
+            tvSetupTitle.text = getString(
+                if (isSetupExpanded) R.string.setup_title else R.string.setup_ready_summary,
+            )
         } else {
-            tv.text = message
-            tv.visibility = View.VISIBLE
+            tvSetupBadge.text = getString(R.string.setup_badge_steps, completedSteps)
+            tvSetupBadge.setBackgroundResource(R.drawable.bg_pill_yellow)
+            tvSetupBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_yellow))
+            tvSetupTitle.text = getString(R.string.setup_title)
         }
     }
 
@@ -379,34 +468,31 @@ class MainActivity : AppCompatActivity() {
     private fun startServerWithCheck() {
         if (isBusy) return
         if (!bundleManager.isActiveBundleValid()) {
-            setActionMessage(
-                tvActionMessage,
-                "Please import a full ZIP bundle first before starting the server.",
+            showStatusBanner(
+                "Please import the server package (ZIP) in Quick Setup first.",
+                status = BannerStatus.ERROR,
             )
             return
         }
         setBusy(true)
-        setActionMessage(tvActionMessage, "Starting server in :server process...")
-        ServerForegroundService.start(this, prefs.getOrCreateAdminPin())
+        showStatusBanner("Starting offline server…")
+        ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT)
         ioExecutor.execute {
             try {
                 val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
                 mainHandler.post {
                     lastPortsStatus = status
                     setBusy(false)
-                    setActionMessage(
-                        tvActionMessage,
-                        if (status.allUp) {
-                            "Server active on 127.0.0.1 (3000, 4000, 8080)."
-                        } else {
-                            "Warning: some ports are not ready within 10 seconds. Check View Log."
-                        },
-                    )
+                    if (status.allUp) {
+                        showStatusBanner("Offline server is running. You can open the game or Account Manager.", status = BannerStatus.SUCCESS)
+                    } else {
+                        showStatusBanner("Server took longer than expected to start. Check View Logs for details.", status = BannerStatus.ERROR)
+                    }
                 }
             } catch (t: Throwable) {
                 mainHandler.post {
                     setBusy(false)
-                    setActionMessage(tvActionMessage, "Failed to start server: ${t.message}")
+                    showStatusBanner("Failed to start server: ${t.message}", status = BannerStatus.ERROR)
                 }
             }
         }
@@ -415,7 +501,7 @@ class MainActivity : AppCompatActivity() {
     private fun stopServerWithCheck() {
         if (isBusy) return
         setBusy(true)
-        setActionMessage(tvActionMessage, "Stopping server service...")
+        showStatusBanner("Stopping offline server…")
         ServerForegroundService.stop(this)
         ioExecutor.execute {
             try {
@@ -424,19 +510,16 @@ class MainActivity : AppCompatActivity() {
                 mainHandler.post {
                     lastPortsStatus = status
                     setBusy(false)
-                    setActionMessage(
-                        tvActionMessage,
-                        if (!status.login3000 && !status.game4000 && !status.admin8080) {
-                            "Server stopped."
-                        } else {
-                            "Stop requested; some ports are still shutting down."
-                        },
-                    )
+                    if (!status.login3000 && !status.game4000 && !status.admin) {
+                        showStatusBanner("Offline server stopped.")
+                    } else {
+                        showStatusBanner("Stop requested; some services are still shutting down.")
+                    }
                 }
             } catch (t: Throwable) {
                 mainHandler.post {
                     setBusy(false)
-                    setActionMessage(tvActionMessage, "Error stopping server: ${t.message}")
+                    showStatusBanner("Error stopping server: ${t.message}", status = BannerStatus.ERROR)
                 }
             }
         }
@@ -445,7 +528,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleZipImport(uri: Uri) {
         if (isBusy) return
         setBusy(true)
-        setActionMessage(tvActionMessage, "Validating and extracting ZIP...")
+        showStatusBanner("Checking and extracting server package…")
         ioExecutor.execute {
             try {
                 val wasRunning = PortProbe.checkAll().allUp
@@ -457,21 +540,22 @@ class MainActivity : AppCompatActivity() {
                 val imported = bundleManager.importZipFromUri(uri)
                 mainHandler.post {
                     refreshBundleLabel()
-                    setActionMessage(
-                        tvActionMessage,
-                        "${imported.metadata.bundleType} ZIP installed. Starting server & checking ports (10s)...",
-                    )
+                    updateSetupSummaryHeader()
+                    showStatusBanner("Server package installed. Starting server…")
                 }
 
-                ServerForegroundService.start(this, prefs.getOrCreateAdminPin())
+                ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT)
                 val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
                 if (status.allUp) {
                     mainHandler.post {
                         lastPortsStatus = status
                         setBusy(false)
-                        setActionMessage(
-                            tvActionMessage,
-                            "Import successful (${imported.metadata.fileName}). All ports are active.",
+                        if (!hasUserToggledSetup) {
+                            lastGameSnapshot?.let { applyGameBundleSnapshot(it) }
+                        }
+                        showStatusBanner(
+                            "Server package ready (${imported.metadata.fileName}). All services are running.",
+                            status = BannerStatus.SUCCESS,
                         )
                     }
                 } else {
@@ -479,7 +563,7 @@ class MainActivity : AppCompatActivity() {
                     waitUntilPortsDown(4000L)
                     val rolledBack = bundleManager.rollbackToPrevious()
                     if (rolledBack) {
-                        ServerForegroundService.start(this, prefs.getOrCreateAdminPin())
+                        ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT)
                         PortProbe.waitForAllPorts(timeoutMs = 10_000L)
                     }
                     val postStatus = PortProbe.checkAll()
@@ -487,20 +571,20 @@ class MainActivity : AppCompatActivity() {
                         refreshBundleLabel()
                         lastPortsStatus = postStatus
                         setBusy(false)
-                        setActionMessage(
-                            tvActionMessage,
+                        showStatusBanner(
                             if (rolledBack) {
-                                "ERROR: Server failed to bind ports 3000/4000/8080 within 10 seconds. Automatically rolled back to previous version."
+                                "Server failed to start after import, so it was restored to the previous working package."
                             } else {
-                                "ERROR: Server failed to bind ports 3000/4000/8080 within 10 seconds. Check logs for details."
+                                "Server failed to start after import. Check View Logs for details."
                             },
+                            status = BannerStatus.ERROR,
                         )
                     }
                 }
             } catch (t: Throwable) {
                 mainHandler.post {
                     setBusy(false)
-                    setActionMessage(tvActionMessage, "ZIP import failed: ${t.message}")
+                    showStatusBanner("Package import failed: ${t.message}", status = BannerStatus.ERROR)
                 }
             }
         }
@@ -510,7 +594,7 @@ class MainActivity : AppCompatActivity() {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             val s = PortProbe.checkAll()
-            if (!s.login3000 && !s.game4000 && !s.admin8080) return
+            if (!s.login3000 && !s.game4000 && !s.admin) return
             Thread.sleep(200L)
         }
     }
@@ -528,53 +612,52 @@ class MainActivity : AppCompatActivity() {
         lastPortsStatus = status
         val p3 = if (status.login3000) "ON" else "OFF"
         val p4 = if (status.game4000) "ON" else "OFF"
-        val p8 = if (status.admin8080) "ON" else "OFF"
-        tvPortsStatus.text = "Ports: 3000: $p3 | 4000: $p4 | 8080: $p8"
+        val pAdmin = if (status.admin) "ON" else "OFF"
+        tvPortsStatus.text = "Ports: 3000: $p3 | 4000: $p4 | ${PortProbe.ADMIN_PORT}: $pAdmin"
 
-        updatePortPill(pillPort3000, dotPort3000, tvPort3000, "3000", status.login3000)
-        updatePortPill(pillPort4000, dotPort4000, tvPort4000, "4000", status.game4000)
-        updatePortPill(pillPort8080, dotPort8080, tvPort8080, "8080", status.admin8080)
+        updatePortPill(pillPort3000, dotPort3000, tvPort3000, getString(R.string.port_login), status.login3000)
+        updatePortPill(pillPort4000, dotPort4000, tvPort4000, getString(R.string.port_game), status.game4000)
+        updatePortPill(pillPortAdmin, dotPortAdmin, tvPortAdmin, getString(R.string.port_admin), status.admin)
 
-        val anyPortUp = status.login3000 || status.game4000 || status.admin8080
+        val anyPortUp = status.login3000 || status.game4000 || status.admin
         if (status.allUp) {
-            tvServerStatus.text = "Running"
+            tvServerStatus.text = getString(R.string.status_running)
             tvServerStatus.setBackgroundResource(R.drawable.bg_pill_green)
             tvServerStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green_text))
+            tvServerSubtitle.text = getString(R.string.server_hint_ready)
         } else if (anyPortUp) {
-            tvServerStatus.text = "Partial"
+            tvServerStatus.text = getString(R.string.status_partial)
             tvServerStatus.setBackgroundResource(R.drawable.bg_pill_yellow)
             tvServerStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_yellow))
+            tvServerSubtitle.text = getString(R.string.server_hint_partial)
         } else {
-            tvServerStatus.text = "Stopped"
+            tvServerStatus.text = getString(R.string.status_stopped)
             tvServerStatus.setBackgroundResource(R.drawable.bg_pill_neutral)
             tvServerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            tvServerSubtitle.text = getString(R.string.server_hint_stopped)
         }
 
         if (!isBusy) {
-            if (anyPortUp) {
-                styleSolidButton(btnStartServer, R.color.bg_surface_alt, R.color.text_muted, enabled = false)
-                styleSolidButton(btnStopServer, R.color.accent_red, R.color.text_primary, enabled = true)
-            } else {
-                styleSolidButton(btnStartServer, R.color.accent_primary, R.color.text_primary, enabled = true)
-                styleSolidButton(btnStopServer, R.color.bg_surface_alt, R.color.text_muted, enabled = false)
-            }
-
-            if (status.admin8080) {
-                styleOutlinedButton(
-                    btnOpenAdmin,
-                    bgColor = R.color.bg_surface_alt,
-                    strokeColor = R.color.accent_primary_light,
-                    textColor = R.color.accent_primary_light,
-                    enabled = true,
-                )
-            } else {
-                styleOutlinedButton(
-                    btnOpenAdmin,
-                    bgColor = R.color.bg_surface_alt,
-                    strokeColor = R.color.border_subtle,
-                    textColor = R.color.text_muted,
-                    enabled = false,
-                )
+            when {
+                status.admin -> {
+                    btnStartServer.visibility = View.GONE
+                    btnOpenAdmin.visibility = View.VISIBLE
+                    btnStopServer.visibility = View.VISIBLE
+                    styleSolidButton(btnOpenAdmin, R.color.accent_primary, R.color.text_primary, enabled = true)
+                    styleSolidButton(btnStopServer, R.color.accent_red, R.color.text_primary, enabled = true)
+                }
+                anyPortUp -> {
+                    btnStartServer.visibility = View.GONE
+                    btnOpenAdmin.visibility = View.GONE
+                    btnStopServer.visibility = View.VISIBLE
+                    styleSolidButton(btnStopServer, R.color.accent_red, R.color.text_primary, enabled = true)
+                }
+                else -> {
+                    btnStartServer.visibility = View.VISIBLE
+                    btnOpenAdmin.visibility = View.GONE
+                    btnStopServer.visibility = View.GONE
+                    styleSolidButton(btnStartServer, R.color.accent_primary, R.color.text_primary, enabled = true)
+                }
             }
         }
     }
@@ -583,18 +666,18 @@ class MainActivity : AppCompatActivity() {
         pill: LinearLayout,
         dot: View,
         label: TextView,
-        port: String,
+        serviceName: String,
         isUp: Boolean,
     ) {
         if (isUp) {
             pill.setBackgroundResource(R.drawable.bg_pill_green)
             dot.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_green_text))
-            label.text = "$port ON"
+            label.text = serviceName
             label.setTextColor(ContextCompat.getColor(this, R.color.accent_green_text))
         } else {
             pill.setBackgroundResource(R.drawable.bg_pill_neutral)
             dot.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_muted))
-            label.text = "$port OFF"
+            label.text = serviceName
             label.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
         }
     }
@@ -630,12 +713,13 @@ class MainActivity : AppCompatActivity() {
     private fun refreshBundleLabel() {
         val meta = prefs.getBundleMetadata()
         tvBundleInfo.text = if (bundleManager.isActiveBundleValid() && meta != null) {
-            "Active bundle: ${meta.bundleType} (${meta.fileName})"
+            "Installed: ${meta.fileName}"
         } else if (bundleManager.isActiveBundleValid()) {
-            "Active bundle: installed"
+            "Server package installed"
         } else {
-            "Active bundle: not installed (Import ace_server_full_*.zip)"
+            "Not installed yet — tap below to import the server ZIP"
         }
+        updateSetupSummaryHeader()
     }
 
     private fun openBatteryUnrestrictedSettings() {
@@ -695,14 +779,14 @@ class MainActivity : AppCompatActivity() {
                     addView(hScroll)
                 }
                 MaterialAlertDialogBuilder(this)
-                    .setTitle("Recent Server Logs")
+                    .setTitle(R.string.dialog_logs_title)
                     .setView(vScroll)
-                    .setNeutralButton("Copy Log") { _, _ ->
+                    .setNeutralButton(R.string.dialog_copy_log) { _, _ ->
                         val pin = prefs.getOrCreateAdminPin()
                         val sanitized = if (pin.isNotBlank()) content.replace(pin, "••••••") else content
                         copyToClipboard("Server Logs", sanitized)
                     }
-                    .setPositiveButton("Close", null)
+                    .setPositiveButton(R.string.dialog_close, null)
                     .show()
             }
         }
@@ -720,24 +804,24 @@ class MainActivity : AppCompatActivity() {
     private fun saveOtaSettings() {
         val urlOk = prefs.setCustomManifestUrl(etManifestUrl.text.toString())
         if (!urlOk) {
-            setActionMessage(tvActionMessage, "Manifest URL rejected: only https:// scheme is allowed.")
+            showStatusBanner("Update address rejected: please use an https:// link.", status = BannerStatus.ERROR)
             return
         }
         val pubKey = etEd25519PubKey.text.toString().trim()
         prefs.setEd25519PublicKey(pubKey)
         updateOtaBadge()
-        val sigStatus = if (Ed25519Verifier.isEnabled(pubKey)) "enabled" else "disabled (stub)"
-        setActionMessage(tvActionMessage, "OTA configuration saved. Ed25519 verification: $sigStatus.")
+        val sigStatus = if (Ed25519Verifier.isEnabled(pubKey)) "enabled" else "off"
+        showStatusBanner("Online update settings saved (signature check: $sigStatus).", status = BannerStatus.SUCCESS)
     }
 
     private fun updateOtaBadge() {
         val configured = prefs.getCustomManifestUrl().isNotBlank() || prefs.getEd25519PublicKey().isNotBlank()
         if (configured) {
-            tvOtaBadge.text = "Configured"
+            tvOtaBadge.text = getString(R.string.ota_configured)
             tvOtaBadge.setBackgroundResource(R.drawable.bg_pill_green)
             tvOtaBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_green_text))
         } else {
-            tvOtaBadge.text = "Disabled"
+            tvOtaBadge.text = getString(R.string.ota_disabled)
             tvOtaBadge.setBackgroundResource(R.drawable.bg_pill_neutral)
             tvOtaBadge.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
         }
@@ -755,23 +839,23 @@ class MainActivity : AppCompatActivity() {
         }
         when (gameBundleManager.checkBackendStatus()) {
             ShizukuStatus.NOT_INSTALLED -> {
-                setActionMessage(
-                    tvGameActionMessage,
-                    "Shizuku is not installed. Please install the Shizuku app first.",
+                showStatusBanner(
+                    "Shizuku app is not installed. Install Shizuku first to manage game files.",
+                    status = BannerStatus.ERROR,
                 )
             }
             ShizukuStatus.NOT_RUNNING -> {
-                setActionMessage(
-                    tvGameActionMessage,
-                    "Shizuku is not running. Please enable Shizuku first.",
+                showStatusBanner(
+                    "Shizuku is not running. Open Shizuku and start the service first.",
+                    status = BannerStatus.ERROR,
                 )
             }
             ShizukuStatus.PERMISSION_REQUIRED -> {
-                setActionMessage(tvGameActionMessage, "Requesting Shizuku permission...")
+                showStatusBanner("Requesting Shizuku permission…")
                 gameBundleManager.requestPermission(SHIZUKU_PERM_REQUEST_CODE)
             }
             ShizukuStatus.READY -> {
-                setActionMessage(tvGameActionMessage, "Shizuku permission is already granted.")
+                showStatusBanner("File access permission is already granted.", status = BannerStatus.SUCCESS)
                 refreshGameBundleStatusAsync()
             }
             else -> refreshGameBundleStatusAsync()
@@ -782,17 +866,17 @@ class MainActivity : AppCompatActivity() {
         if (isBusy) return
         if (lastGameSnapshot?.backupFileExists == true) {
             MaterialAlertDialogBuilder(this)
-                .setTitle("Overwrite Backup?")
-                .setMessage("An original logic.unity3d backup already exists. Overwrite it with the current game file?")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Overwrite") { _, _ ->
-                    runGameBundleAction("Creating original logic.unity3d backup...") {
+                .setTitle(R.string.dialog_overwrite_title)
+                .setMessage(R.string.dialog_overwrite_msg)
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .setPositiveButton(R.string.dialog_overwrite_confirm) { _, _ ->
+                    runGameBundleAction("Backing up original game file…") {
                         gameBundleManager.backupOriginal()
                     }
                 }
                 .show()
         } else {
-            runGameBundleAction("Creating original logic.unity3d backup...") {
+            runGameBundleAction("Backing up original game file…") {
                 gameBundleManager.backupOriginal()
             }
         }
@@ -801,11 +885,11 @@ class MainActivity : AppCompatActivity() {
     private fun confirmAndRestoreOriginal() {
         if (isBusy) return
         MaterialAlertDialogBuilder(this)
-            .setTitle("Restore Original?")
-            .setMessage("This will replace the current logic.unity3d with your saved original backup.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Restore") { _, _ ->
-                runGameBundleAction("Restoring original logic.unity3d...") {
+            .setTitle(R.string.dialog_restore_title)
+            .setMessage(R.string.dialog_restore_msg)
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .setPositiveButton(R.string.dialog_restore_confirm) { _, _ ->
+                runGameBundleAction("Restoring original game file…") {
                     gameBundleManager.restoreOriginal()
                 }
             }
@@ -815,7 +899,7 @@ class MainActivity : AppCompatActivity() {
     private fun runGameBundleAction(progressText: String, action: () -> GameBundleActionResult) {
         if (isBusy) return
         setBusy(true)
-        setActionMessage(tvGameActionMessage, progressText)
+        showStatusBanner(progressText)
         ioExecutor.execute {
             val result = try {
                 action()
@@ -829,7 +913,10 @@ class MainActivity : AppCompatActivity() {
             mainHandler.post {
                 lastGameSnapshot = result.snapshot
                 setBusy(false)
-                setActionMessage(tvGameActionMessage, result.message)
+                showStatusBanner(
+                    result.message,
+                    status = if (result.ok) BannerStatus.SUCCESS else BannerStatus.ERROR,
+                )
             }
         }
     }
@@ -910,9 +997,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         val hidePermBtn = snap.shizukuStatus == ShizukuStatus.READY ||
-            snap.shizukuStatus == ShizukuStatus.LEGACY_READY ||
-            !gameBundleManager.isShizukuMode()
+            snap.shizukuStatus == ShizukuStatus.LEGACY_READY
         btnRequestShizuku.visibility = if (hidePermBtn) View.GONE else View.VISIBLE
+        btnRequestShizuku.text = getString(
+            if (gameBundleManager.isShizukuMode()) R.string.btn_grant_shizuku else R.string.btn_grant_storage,
+        )
+
+        if (!hasUserToggledSetup) {
+            val allReady = bundleManager.isActiveBundleValid() &&
+                shizukuReady &&
+                snap.logicStatus == LogicFileStatus.OFFLINE_PATCHED
+            setSetupExpanded(!allReady)
+        } else {
+            updateSetupSummaryHeader()
+        }
 
         if (!isBusy) {
             btnRequestShizuku.isEnabled = !hidePermBtn

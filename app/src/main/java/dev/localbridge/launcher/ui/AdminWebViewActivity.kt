@@ -12,24 +12,31 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import dev.localbridge.launcher.R
 import dev.localbridge.launcher.data.LauncherPrefs
+import dev.localbridge.launcher.net.PortProbe
 
 class AdminWebViewActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var prefs: LauncherPrefs
+    private lateinit var pinToggleContainer: LinearLayout
     private lateinit var tvToolbarPin: TextView
+    private lateinit var ivToolbarPinEye: ImageView
     private lateinit var webViewProgress: ProgressBar
     private lateinit var webViewErrorContainer: LinearLayout
     private lateinit var tvWebViewErrorDetail: TextView
+    private lateinit var tvWebViewErrorTech: TextView
+    private lateinit var btnWebViewBack: MaterialButton
     private lateinit var btnWebViewRetry: MaterialButton
 
     private var isPinVisible = false
@@ -62,23 +69,28 @@ class AdminWebViewActivity : AppCompatActivity() {
         prefs = LauncherPrefs(this)
         val pin = prefs.getOrCreateAdminPin()
 
+        pinToggleContainer = findViewById(R.id.pinToggleContainer)
         tvToolbarPin = findViewById(R.id.tvToolbarPin)
+        ivToolbarPinEye = findViewById(R.id.ivToolbarPinEye)
         webViewProgress = findViewById(R.id.webViewProgress)
         webViewErrorContainer = findViewById(R.id.webViewErrorContainer)
         tvWebViewErrorDetail = findViewById(R.id.tvWebViewErrorDetail)
+        tvWebViewErrorTech = findViewById(R.id.tvWebViewErrorTech)
+        btnWebViewBack = findViewById(R.id.btnWebViewBack)
         btnWebViewRetry = findViewById(R.id.btnWebViewRetry)
 
         renderToolbarPin(pin)
-        tvToolbarPin.setOnClickListener {
+        pinToggleContainer.setOnClickListener {
             isPinVisible = !isPinVisible
             renderToolbarPin(pin)
         }
 
         findViewById<MaterialButton>(R.id.btnBackMain).setOnClickListener { finish() }
+        btnWebViewBack.setOnClickListener { finish() }
         findViewById<MaterialButton>(R.id.btnToolbarCopyPin).setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Admin PIN", pin))
-            Toast.makeText(this, "PIN copied", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.toast_pin_copied, Toast.LENGTH_SHORT).show()
         }
 
         webView = findViewById(R.id.webViewAdmin)
@@ -124,10 +136,13 @@ class AdminWebViewActivity : AppCompatActivity() {
                     webView.visibility = View.GONE
                     webViewErrorContainer.visibility = View.VISIBLE
                     val desc = error?.description?.toString().orEmpty()
-                    tvWebViewErrorDetail.text = if (desc.isNotBlank()) {
-                        "Unable to connect to 127.0.0.1:8080 ($desc). Make sure the server is running."
+                    tvWebViewErrorDetail.text = getString(R.string.webview_error_msg)
+                    if (desc.isNotBlank()) {
+                        tvWebViewErrorTech.text = desc
+                        tvWebViewErrorTech.visibility = View.VISIBLE
                     } else {
-                        "Unable to connect to 127.0.0.1:8080. Make sure the server is running."
+                        tvWebViewErrorTech.text = ""
+                        tvWebViewErrorTech.visibility = View.GONE
                     }
                 }
             }
@@ -145,33 +160,46 @@ class AdminWebViewActivity : AppCompatActivity() {
             hasMainFrameError = false
             webViewErrorContainer.visibility = View.GONE
             webView.visibility = View.VISIBLE
-            webView.loadUrl(ADMIN_URL)
+            webView.loadUrl(adminUrl())
         }
 
-        webView.loadUrl(ADMIN_URL)
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (this@AdminWebViewActivity::webView.isInitialized && webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            },
+        )
+
+        webView.loadUrl(adminUrl())
     }
 
     private fun renderToolbarPin(pin: String) {
-        tvToolbarPin.text = if (isPinVisible) "PIN: $pin" else "PIN: ••••••"
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() {
-        if (this::webView.isInitialized && webView.canGoBack()) {
-            webView.goBack()
+        tvToolbarPin.text = if (isPinVisible) {
+            getString(R.string.webview_pin_shown, pin)
         } else {
-            super.onBackPressed()
+            getString(R.string.webview_pin_hidden)
         }
+        ivToolbarPinEye.setImageResource(
+            if (isPinVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+        )
     }
 
     private fun isAllowedAdminOrigin(uri: Uri): Boolean {
         val schemeOk = uri.scheme.equals("http", ignoreCase = true)
-        val hostOk = uri.host == "127.0.0.1"
-        val portOk = uri.port == 8080
+        val hostOk = uri.host == ADMIN_HOST
+        val portOk = uri.port == PortProbe.ADMIN_PORT
         return schemeOk && hostOk && portOk
     }
 
     companion object {
-        private const val ADMIN_URL = "http://127.0.0.1:8080/"
+        private const val ADMIN_HOST = "127.0.0.1"
+        private fun adminUrl(): String = "http://$ADMIN_HOST:${PortProbe.ADMIN_PORT}/"
     }
 }
