@@ -49,6 +49,7 @@ import dev.localbridge.launcher.game.TargetFileInfo
 import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.net.PortsStatus
 import dev.localbridge.launcher.service.ServerForegroundService
+import dev.localbridge.launcher.service.ServerLifecycle
 import rikka.shizuku.Shizuku
 import java.io.File
 import java.text.SimpleDateFormat
@@ -60,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: LauncherPrefs
     private lateinit var bundleManager: ZipBundleManager
     private lateinit var gameBundleManager: GameBundleManager
+    private lateinit var serverLifecycle: ServerLifecycle
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -175,13 +177,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val portRefreshRunnable = object : Runnable {
-        override fun run() {
-            refreshPortStatusAsync()
-            mainHandler.postDelayed(this, 1500L)
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -217,6 +212,14 @@ class MainActivity : AppCompatActivity() {
         bundleManager.ensureDirectories()
         gameBundleManager = GameBundleManager(this)
         gameBundleManager.setRegion(prefs.getGameRegion())
+        serverLifecycle = ServerLifecycle(
+            context = this,
+            bundleManager = bundleManager,
+            gameBundleManager = gameBundleManager,
+            prefs = prefs,
+            ioExecutor = ioExecutor,
+            mainHandler = mainHandler,
+        )
 
         progressBusy = findViewById(R.id.progressBusy)
         statusBanner = findViewById(R.id.statusBanner)
@@ -365,15 +368,23 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshBundleLabel()
         refreshGameBundleStatusAsync()
-        mainHandler.post(portRefreshRunnable)
+        serverLifecycle.startPolling { status ->
+            applyPortsStatus(status)
+        }
     }
 
     override fun onPause() {
-        mainHandler.removeCallbacks(portRefreshRunnable)
+        serverLifecycle.stopPolling()
         super.onPause()
     }
 
+    override fun onStop() {
+        serverLifecycle.stopPolling()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        serverLifecycle.stopPolling()
         if (gameBundleManager.isShizukuMode()) {
             Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
             Shizuku.removeBinderReceivedListener(shizukuBinderReceivedListener)
@@ -511,30 +522,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun clearLastStartError() {
-        try {
-            File(bundleManager.userDataDir, ServerForegroundService.LAST_START_ERROR_FILE).delete()
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun readLastStartError(): String? {
-        return try {
-            val file = File(bundleManager.userDataDir, ServerForegroundService.LAST_START_ERROR_FILE)
-            if (!file.isFile) return null
-            file.readText(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun buildFailedPortsList(status: PortsStatus): List<Int> = buildList {
-        if (!status.login3000) add(3000)
-        if (!status.game4000) add(4000)
-        if (!status.admin) add(PortProbe.ADMIN_PORT)
-        if (!status.cdn) add(PortProbe.CDN_PORT)
-    }
-
     private fun startServerWithCheck() {
         if (isBusy) return
         if (!bundleManager.isActiveBundleValid()) {
@@ -546,36 +533,13 @@ class MainActivity : AppCompatActivity() {
         }
         setBusy(true)
         showStatusBanner("Starting offline server…")
-        clearLastStartError()
-        val adminPin = prefs.getOrCreateAdminPin()
-        ioExecutor.execute {
-            try {
-                runCatching {
-                    gameBundleManager.syncAllRegionsMgrpMetaBestEffort(bundleManager.userDataDir)
-                }
-                ServerForegroundService.start(this, adminPin, PortProbe.ADMIN_PORT, PortProbe.CDN_PORT)
-                val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
-                val startErr = readLastStartError()
-                mainHandler.post {
-                    lastPortsStatus = status
-                    setBusy(false)
-                    if (status.allUp && startErr.isNullOrBlank()) {
-                        showStatusBanner("Offline server is running. You can open the game or Account Manager.", status = BannerStatus.SUCCESS)
-                    } else if (!startErr.isNullOrBlank()) {
-                        showStatusBanner(startErr, status = BannerStatus.ERROR)
-                    } else {
-                        showStatusBanner(
-                            ServerForegroundService.formatPortUnavailableMessage(buildFailedPortsList(status)),
-                            status = BannerStatus.ERROR,
-                        )
-                    }
-                }
-            } catch (t: Throwable) {
-                mainHandler.post {
-                    setBusy(false)
-                    showStatusBanner("Failed to start server: ${t.message}", status = BannerStatus.ERROR)
-                }
-            }
+        serverLifecycle.startServer { result ->
+            lastPortsStatus = result.portsStatus
+            setBusy(false)
+            showStatusBanner(
+                result.message,
+                status = if (result.ok) BannerStatus.SUCCESS else BannerStatus.ERROR,
+            )
         }
     }
 
@@ -583,26 +547,10 @@ class MainActivity : AppCompatActivity() {
         if (isBusy) return
         setBusy(true)
         showStatusBanner("Stopping offline server…")
-        ServerForegroundService.stop(this)
-        ioExecutor.execute {
-            try {
-                waitUntilPortsDown(5000L)
-                val status = PortProbe.checkAll()
-                mainHandler.post {
-                    lastPortsStatus = status
-                    setBusy(false)
-                    if (!status.login3000 && !status.game4000 && !status.admin && !status.cdn) {
-                        showStatusBanner("Offline server stopped.")
-                    } else {
-                        showStatusBanner("Stop requested; some services are still shutting down.")
-                    }
-                }
-            } catch (t: Throwable) {
-                mainHandler.post {
-                    setBusy(false)
-                    showStatusBanner("Error stopping server: ${t.message}", status = BannerStatus.ERROR)
-                }
-            }
+        serverLifecycle.stopServer { result ->
+            lastPortsStatus = result.portsStatus
+            setBusy(false)
+            showStatusBanner(result.message)
         }
     }
 
@@ -610,88 +558,28 @@ class MainActivity : AppCompatActivity() {
         if (isBusy) return
         setBusy(true)
         showStatusBanner("Checking and extracting server package…")
-        ioExecutor.execute {
-            try {
-                val wasRunning = PortProbe.checkAll().allUp
-                if (wasRunning) {
-                    ServerForegroundService.stop(this)
-                    waitUntilPortsDown(5000L)
-                }
-
-                val imported = bundleManager.importZipFromUri(uri)
-                mainHandler.post {
+        serverLifecycle.importZipAndRestart(
+            uri = uri,
+            onPackageInstalled = {
+                refreshBundleLabel()
+                updateSetupSummaryHeader()
+                showStatusBanner("Server package installed. Starting server…")
+            },
+            onResult = { result ->
+                if (!result.ok) {
                     refreshBundleLabel()
-                    updateSetupSummaryHeader()
-                    showStatusBanner("Server package installed. Starting server…")
                 }
-
-                clearLastStartError()
-                ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT, PortProbe.CDN_PORT)
-                val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
-                val startErr = readLastStartError()
-                if (status.allUp && startErr.isNullOrBlank()) {
-                    mainHandler.post {
-                        lastPortsStatus = status
-                        setBusy(false)
-                        if (!hasUserToggledSetup) {
-                            lastGameSnapshot?.let { applyGameBundleSnapshot(it) }
-                        }
-                        showStatusBanner(
-                            "Server package ready (${imported.metadata.fileName}). All services are running.",
-                            status = BannerStatus.SUCCESS,
-                        )
-                    }
-                } else {
-                    val failureDetail = startErr
-                        ?: ServerForegroundService.formatPortUnavailableMessage(buildFailedPortsList(status))
-                    ServerForegroundService.stop(this)
-                    waitUntilPortsDown(4000L)
-                    val rolledBack = bundleManager.rollbackToPrevious()
-                    if (rolledBack) {
-                        clearLastStartError()
-                        ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT, PortProbe.CDN_PORT)
-                        PortProbe.waitForAllPorts(timeoutMs = 10_000L)
-                    }
-                    val postStatus = PortProbe.checkAll()
-                    mainHandler.post {
-                        refreshBundleLabel()
-                        lastPortsStatus = postStatus
-                        setBusy(false)
-                        showStatusBanner(
-                            if (rolledBack) {
-                                "Server failed to start after import ($failureDetail), so it was restored to the previous working package."
-                            } else {
-                                "Server failed to start after import: $failureDetail"
-                            },
-                            status = BannerStatus.ERROR,
-                        )
-                    }
+                lastPortsStatus = result.portsStatus
+                setBusy(false)
+                if (result.ok && !hasUserToggledSetup) {
+                    lastGameSnapshot?.let { applyGameBundleSnapshot(it) }
                 }
-            } catch (t: Throwable) {
-                mainHandler.post {
-                    setBusy(false)
-                    showStatusBanner("Package import failed: ${t.message}", status = BannerStatus.ERROR)
-                }
-            }
-        }
-    }
-
-    private fun waitUntilPortsDown(timeoutMs: Long) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            val s = PortProbe.checkAll()
-            if (!s.login3000 && !s.game4000 && !s.admin && !s.cdn) return
-            Thread.sleep(200L)
-        }
-    }
-
-    private fun refreshPortStatusAsync() {
-        ioExecutor.execute {
-            val status = PortProbe.checkAll()
-            mainHandler.post {
-                applyPortsStatus(status)
-            }
-        }
+                showStatusBanner(
+                    result.message,
+                    status = if (result.ok) BannerStatus.SUCCESS else BannerStatus.ERROR,
+                )
+            },
+        )
     }
 
     private fun applyPortsStatus(status: PortsStatus) {

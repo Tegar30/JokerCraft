@@ -40,24 +40,94 @@ data class GameBundleActionResult(
     val snapshot: GameBundleSnapshot,
 )
 
-class GameBundleManager(context: Context) {
+internal interface BackupMetadataCodec {
+    fun read(file: File): GameBackupMetadata?
+    fun write(file: File, meta: GameBackupMetadata)
+}
 
-    private val appContext = context.applicationContext
+private object AndroidJsonBackupMetadataCodec : BackupMetadataCodec {
+    override fun read(file: File): GameBackupMetadata? {
+        if (!file.isFile) return null
+        return try {
+            val j = JSONObject(file.readText(Charsets.UTF_8))
+            val size = j.optLong("sizeBytes", -1L)
+            val sha = j.optString("sha256", "")
+            if (size <= 0L || sha.isBlank()) return null
+            GameBackupMetadata(
+                sizeBytes = size,
+                sha256 = sha,
+                gameVersionCode = j.optLong("gameVersionCode", -1L),
+                gameVersionName = j.optString("gameVersionName", ""),
+                backedUpAtEpochMs = j.optLong("backedUpAtEpochMs", 0L),
+                lastPatchedSha256 = j.optString("lastPatchedSha256", ""),
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun write(file: File, meta: GameBackupMetadata) {
+        val dir = file.parentFile
+        dir?.mkdirs()
+        val j = JSONObject()
+            .put("sizeBytes", meta.sizeBytes)
+            .put("sha256", meta.sha256)
+            .put("gameVersionCode", meta.gameVersionCode)
+            .put("gameVersionName", meta.gameVersionName)
+            .put("backedUpAtEpochMs", meta.backedUpAtEpochMs)
+            .put("lastPatchedSha256", meta.lastPatchedSha256)
+        val tmp = File(dir, ".${file.name}.tmp")
+        tmp.writeText(j.toString(2), Charsets.UTF_8)
+        if (file.exists() && !tmp.renameTo(file)) {
+            tmp.copyTo(file, overwrite = true)
+            tmp.delete()
+        } else if (!file.exists() && !tmp.renameTo(file)) {
+            tmp.copyTo(file, overwrite = true)
+            tmp.delete()
+        }
+    }
+}
+
+class GameBundleManager internal constructor(
+    private val filesDir: File,
+    private val cacheDir: File,
+    private val backend: BundleAccessBackend,
+    private val shizukuMode: Boolean = true,
+    private val installedVersionProvider: (GameRegion) -> Pair<Long?, String?> = { Pair(null, null) },
+    private val patchCopier: (File, File, Long, String) -> PatchResult = { _, _, _, _ ->
+        PatchResult(false, null, "Patch copier not configured")
+    },
+    private val metadataCodec: BackupMetadataCodec = AndroidJsonBackupMetadataCodec,
+) {
+    constructor(context: Context) : this(
+        filesDir = context.applicationContext.filesDir,
+        cacheDir = context.applicationContext.cacheDir,
+        backend = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            ShizukuBundleBackend(context.applicationContext)
+        } else {
+            LegacyStorageBundleBackend(context.applicationContext)
+        },
+        shizukuMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+        installedVersionProvider = { region -> readInstalledGameVersion(context.applicationContext, region) },
+        patchCopier = { orig, out, expectedSize, expectedSha ->
+            LocalBundlePatcher.patchCopy(
+                context = context.applicationContext,
+                sourceOrigFile = orig,
+                outputPatchedFile = out,
+                expectedOrigSizeBytes = expectedSize,
+                expectedOrigSha256 = expectedSha,
+            )
+        },
+        metadataCodec = AndroidJsonBackupMetadataCodec,
+    )
 
     @Volatile
     var activeRegion: GameRegion = GameRegion.DEFAULT
         private set
 
-    private val backupDir: File get() = File(appContext.filesDir, activeRegion.backupDirName)
+    private val backupDir: File get() = File(filesDir, activeRegion.backupDirName)
     private val backupFile: File get() = File(backupDir, "logic_orig.unity3d")
     private val metaFile: File get() = File(backupDir, "backup_meta.json")
-
-    private val backend: BundleAccessBackend =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            ShizukuBundleBackend(appContext)
-        } else {
-            LegacyStorageBundleBackend(appContext)
-        }
 
     fun setRegion(region: GameRegion) {
         activeRegion = region
@@ -66,13 +136,13 @@ class GameBundleManager(context: Context) {
     fun targetBundlePath(): String = activeRegion.bundlePath
 
     fun backupFilePath(region: GameRegion = activeRegion): File =
-        File(appContext.filesDir, region.backupRelativePath())
+        File(filesDir, region.backupRelativePath())
 
-    fun isShizukuMode(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    fun isShizukuMode(): Boolean = shizukuMode
 
     fun syncMgrpMeta(
         region: GameRegion = activeRegion,
-        dataDir: File = File(appContext.filesDir, "user_data"),
+        dataDir: File = File(filesDir, "user_data"),
     ): MgrpMetaSyncResult {
         val status = backend.checkStatus()
         if (!isBackendReady(status)) {
@@ -85,7 +155,7 @@ class GameBundleManager(context: Context) {
     }
 
     fun syncAllRegionsMgrpMetaBestEffort(
-        dataDir: File = File(appContext.filesDir, "user_data"),
+        dataDir: File = File(filesDir, "user_data"),
     ): Map<GameRegion, MgrpMetaSyncResult> {
         val status = backend.checkStatus()
         if (!isBackendReady(status)) return emptyMap()
@@ -281,14 +351,13 @@ class GameBundleManager(context: Context) {
             )
         }
 
-        val tempPatchFile = File(appContext.cacheDir, "logic_offline_patch.unity3d")
+        val tempPatchFile = File(cacheDir, "logic_offline_patch.unity3d")
         return try {
-            val patchRes = LocalBundlePatcher.patchCopy(
-                context = appContext,
-                sourceOrigFile = backupFile,
-                outputPatchedFile = tempPatchFile,
-                expectedOrigSizeBytes = meta.sizeBytes,
-                expectedOrigSha256 = meta.sha256,
+            val patchRes = patchCopier(
+                backupFile,
+                tempPatchFile,
+                meta.sizeBytes,
+                meta.sha256,
             )
             if (!patchRes.ok || patchRes.outputFile == null) {
                 return GameBundleActionResult(
@@ -435,7 +504,7 @@ class GameBundleManager(context: Context) {
     private fun isBackendReady(status: ShizukuStatus): Boolean =
         status == ShizukuStatus.READY || status == ShizukuStatus.LEGACY_READY
 
-    private fun classifyLogicFile(info: TargetFileInfo, meta: GameBackupMetadata?): LogicFileStatus {
+    internal fun classifyLogicFile(info: TargetFileInfo, meta: GameBackupMetadata?): LogicFileStatus {
         if (info.error.isNotBlank()) return LogicFileStatus.UNREADABLE
         if (!info.exists) return LogicFileStatus.MISSING
         if (info.sha256.equals(GameBundleConstants.KNOWN_ORIG_SHA256, ignoreCase = true)) {
@@ -457,62 +526,31 @@ class GameBundleManager(context: Context) {
         return LogicFileStatus.UNKNOWN_MODIFIED
     }
 
-    @Suppress("DEPRECATION")
-    private fun readInstalledGameVersion(): Pair<Long?, String?> {
-        return try {
-            val pm = appContext.packageManager
-            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(
-                    activeRegion.packageName,
-                    PackageManager.PackageInfoFlags.of(0),
-                )
-            } else {
-                pm.getPackageInfo(activeRegion.packageName, 0)
+    private fun readInstalledGameVersion(): Pair<Long?, String?> =
+        installedVersionProvider(activeRegion)
+
+    private fun readBackupMetadata(): GameBackupMetadata? = metadataCodec.read(metaFile)
+
+    private fun writeBackupMetadata(meta: GameBackupMetadata) = metadataCodec.write(metaFile, meta)
+
+    companion object {
+        @Suppress("DEPRECATION")
+        private fun readInstalledGameVersion(context: Context, region: GameRegion): Pair<Long?, String?> {
+            return try {
+                val pm = context.packageManager
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        region.packageName,
+                        PackageManager.PackageInfoFlags.of(0),
+                    )
+                } else {
+                    pm.getPackageInfo(region.packageName, 0)
+                }
+                val code = PackageInfoCompat.getLongVersionCode(pkgInfo)
+                Pair(code, pkgInfo.versionName)
+            } catch (_: Throwable) {
+                Pair(null, null)
             }
-            val code = PackageInfoCompat.getLongVersionCode(pkgInfo)
-            Pair(code, pkgInfo.versionName)
-        } catch (_: Throwable) {
-            Pair(null, null)
-        }
-    }
-
-    private fun readBackupMetadata(): GameBackupMetadata? {
-        if (!metaFile.isFile) return null
-        return try {
-            val j = JSONObject(metaFile.readText(Charsets.UTF_8))
-            val size = j.optLong("sizeBytes", -1L)
-            val sha = j.optString("sha256", "")
-            if (size <= 0L || sha.isBlank()) return null
-            GameBackupMetadata(
-                sizeBytes = size,
-                sha256 = sha,
-                gameVersionCode = j.optLong("gameVersionCode", -1L),
-                gameVersionName = j.optString("gameVersionName", ""),
-                backedUpAtEpochMs = j.optLong("backedUpAtEpochMs", 0L),
-                lastPatchedSha256 = j.optString("lastPatchedSha256", ""),
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun writeBackupMetadata(meta: GameBackupMetadata) {
-        backupDir.mkdirs()
-        val j = JSONObject()
-            .put("sizeBytes", meta.sizeBytes)
-            .put("sha256", meta.sha256)
-            .put("gameVersionCode", meta.gameVersionCode)
-            .put("gameVersionName", meta.gameVersionName)
-            .put("backedUpAtEpochMs", meta.backedUpAtEpochMs)
-            .put("lastPatchedSha256", meta.lastPatchedSha256)
-        val tmp = File(backupDir, ".${metaFile.name}.tmp")
-        tmp.writeText(j.toString(2), Charsets.UTF_8)
-        if (metaFile.exists() && !tmp.renameTo(metaFile)) {
-            tmp.copyTo(metaFile, overwrite = true)
-            tmp.delete()
-        } else if (!metaFile.exists() && !tmp.renameTo(metaFile)) {
-            tmp.copyTo(metaFile, overwrite = true)
-            tmp.delete()
         }
     }
 }

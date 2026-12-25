@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -22,16 +23,36 @@ data class ImportResult(
     val hadPrevious: Boolean,
 )
 
-class ZipBundleManager(
-    private val context: Context,
-    private val prefs: LauncherPrefs,
+internal interface BundleMetadataStore {
+    fun getBundleMetadata(): BundleMetadata?
+    fun saveBundleMetadata(meta: BundleMetadata)
+    fun getPreviousBundleMetadata(): BundleMetadata?
+    fun savePreviousBundleMetadata(meta: BundleMetadata?)
+}
+
+class ZipBundleManager internal constructor(
+    private val filesDir: File,
+    private val metadataStore: BundleMetadataStore,
+    private val appContext: Context? = null,
 ) {
-    private val serverCodeRoot = File(context.filesDir, "server_code")
+    constructor(context: Context, prefs: LauncherPrefs) : this(
+        filesDir = context.filesDir,
+        metadataStore = object : BundleMetadataStore {
+            override fun getBundleMetadata(): BundleMetadata? = prefs.getBundleMetadata()
+            override fun saveBundleMetadata(meta: BundleMetadata) = prefs.saveBundleMetadata(meta)
+            override fun getPreviousBundleMetadata(): BundleMetadata? = prefs.getPreviousBundleMetadata()
+            override fun savePreviousBundleMetadata(meta: BundleMetadata?) =
+                prefs.savePreviousBundleMetadata(meta)
+        },
+        appContext = context.applicationContext,
+    )
+
+    private val serverCodeRoot = File(filesDir, "server_code")
     val activeDir = File(serverCodeRoot, "active")
     val previousDir = File(serverCodeRoot, "previous")
     private val stagingDir = File(serverCodeRoot, "staging")
-    val userDataDir = File(context.filesDir, "user_data")
-    private val backupsDir = File(context.filesDir, "backups")
+    val userDataDir = File(filesDir, "user_data")
+    private val backupsDir = File(filesDir, "backups")
 
     fun ensureDirectories() {
         serverCodeRoot.mkdirs()
@@ -56,16 +77,20 @@ class ZipBundleManager(
     }
 
     fun importZipFromUri(uri: Uri): ImportResult {
-        ensureDirectories()
+        val ctx = appContext ?: throw IllegalStateException("Context is required for URI import.")
         val displayName = resolveDisplayName(uri) ?: "imported_bundle.zip"
+        val rawStream = ctx.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Cannot open the selected ZIP file.")
+        return importZipStream(rawStream, displayName)
+    }
+
+    internal fun importZipStream(rawStream: InputStream, displayName: String): ImportResult {
+        ensureDirectories()
         stagingDir.deleteRecursively()
         stagingDir.mkdirs()
 
         val md = MessageDigest.getInstance("SHA-256")
         val extractedEntries = mutableSetOf<String>()
-
-        val rawStream = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("Cannot open the selected ZIP file.")
 
         rawStream.use { raw ->
             DigestInputStream(BufferedInputStream(raw), md).use { digestIn ->
@@ -123,7 +148,7 @@ class ZipBundleManager(
 
         val stagingAppVersion = parseAppVersionFromConstants(stagingDir)
         val minFullVersion = readLocalManifestMinFullVersion(stagingDir)
-        val currentMeta = prefs.getBundleMetadata()
+        val currentMeta = metadataStore.getBundleMetadata()
 
         val bundleType: String
         val resolvedFullVersion: String
@@ -156,7 +181,7 @@ class ZipBundleManager(
         val backupCreated = backupSaveIfPresent()
 
         val hadPrevious = activeDir.exists()
-        prefs.savePreviousBundleMetadata(currentMeta)
+        metadataStore.savePreviousBundleMetadata(currentMeta)
         if (previousDir.exists()) {
             previousDir.deleteRecursively()
         }
@@ -179,7 +204,7 @@ class ZipBundleManager(
             fullVersion = resolvedFullVersion,
             minFullVersion = minFullVersion,
         )
-        prefs.saveBundleMetadata(meta)
+        metadataStore.saveBundleMetadata(meta)
         return ImportResult(meta, backupCreated, hadPrevious)
     }
 
@@ -197,11 +222,11 @@ class ZipBundleManager(
         }
         failedDir.deleteRecursively()
         if (restored) {
-            val prevMeta = prefs.getPreviousBundleMetadata()
+            val prevMeta = metadataStore.getPreviousBundleMetadata()
             if (prevMeta != null) {
-                prefs.saveBundleMetadata(prevMeta)
+                metadataStore.saveBundleMetadata(prevMeta)
             }
-            prefs.savePreviousBundleMetadata(null)
+            metadataStore.savePreviousBundleMetadata(null)
         }
         return restored
     }
@@ -239,19 +264,27 @@ class ZipBundleManager(
         val candidates = listOf(
             File(stagingDir, "manifest.json"),
             File(activeDir, "manifest.json"),
-            File(context.filesDir, "ota_manifest.json"),
+            File(filesDir, "ota_manifest.json"),
         )
         for (candidate in candidates) {
             if (!candidate.isFile) continue
+            val text = try {
+                candidate.readText(Charsets.UTF_8)
+            } catch (_: Exception) {
+                continue
+            }
             try {
-                val obj = JSONObject(candidate.readText(Charsets.UTF_8))
+                val obj = JSONObject(text)
                 val direct = obj.optString("min_full_version", "").trim()
                 if (direct.isNotEmpty()) return direct
                 val codeOnly = obj.optJSONObject("channels")?.optJSONObject("code_only")
                     ?: obj.optJSONObject("code_only")
                 val nested = codeOnly?.optString("min_full_version", "")?.trim().orEmpty()
                 if (nested.isNotEmpty()) return nested
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                val match = Regex(""""min_full_version"\s*:\s*"([^"]+)"""").find(text)
+                val fallback = match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                if (fallback.isNotEmpty()) return fallback
             }
         }
         return ""
@@ -280,8 +313,9 @@ class ZipBundleManager(
     }
 
     private fun resolveDisplayName(uri: Uri): String? {
+        val ctx = appContext ?: return uri.lastPathSegment
         return try {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null
             }
         } catch (_: Exception) {
