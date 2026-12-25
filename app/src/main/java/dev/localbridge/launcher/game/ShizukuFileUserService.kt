@@ -206,6 +206,10 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
         }
     }
 
+    override fun listRelativeFilesGzip(rootDir: String?): ByteArray {
+        return FileTreeLister.listRelativeFilesGzip(rootDir)
+    }
+
     override fun destroy() {
         synchronized(writeLock) {
             closeWriteStreamQuietly()

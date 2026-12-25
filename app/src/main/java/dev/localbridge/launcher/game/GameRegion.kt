@@ -31,6 +31,15 @@ enum class GameRegion(
         backupDirName = "game_backup/us",
     );
 
+    val assetsRootPath: String
+        get() = "/sdcard/Android/data/$packageName/files/dragon2019/assets"
+
+    val realVersionXmlPath: String
+        get() = "/sdcard/Android/data/$packageName/files/dragon2019/assets/version/android/realversion.xml"
+
+    val realVersionXmlFallbackPath: String
+        get() = "/sdcard/Android/data/$packageName/files/dragon2019/assets/realversion.xml"
+
     val mgrpMetaPath: String
         get() = "/sdcard/Android/data/$packageName/files/dragon2019/assets/.mgrp_cache/addres.meta"
 

@@ -38,3 +38,5 @@ dbg.log.*
 dist_ota/
 dump_latest/
 addres.meta
+
+.kotlin/

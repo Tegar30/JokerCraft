@@ -138,6 +138,84 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
         return MgrpMetaSyncer.sync(region.label, reader, destFile)
     }
 
+    override fun readRealVersionXml(region: GameRegion): RealVersionReadResult {
+        if (checkStatus() != ShizukuStatus.LEGACY_READY) {
+            return RealVersionReadResult(
+                exists = false,
+                error = "Storage permission (API 24-29) not granted.",
+            )
+        }
+        val file = sequenceOf(File(region.realVersionXmlPath), File(region.realVersionXmlFallbackPath))
+            .firstOrNull { it.isFile }
+            ?: return RealVersionReadResult(exists = false)
+        return try {
+            val totalSize = file.length()
+            if (totalSize == 0L) {
+                return RealVersionReadResult(exists = true, content = "", sizeBytes = 0L)
+            }
+            val maxBytes = FileTreeLister.MAX_REAL_VERSION_BYTES
+            val truncated = totalSize > maxBytes
+            val toRead = minOf(totalSize, maxBytes.toLong()).toInt()
+            val out = ByteArray(toRead)
+            RandomAccessFile(file, "r").use { raf ->
+                raf.readFully(out)
+            }
+            RealVersionReadResult(
+                exists = true,
+                content = out.toString(Charsets.UTF_8),
+                sizeBytes = totalSize,
+                truncated = truncated,
+            )
+        } catch (t: Throwable) {
+            RealVersionReadResult(
+                exists = false,
+                error = "Failed to read realversion.xml: ${t.message}",
+            )
+        }
+    }
+
+    override fun inspectMgrpMeta(region: GameRegion): TargetFileInfo {
+        if (checkStatus() != ShizukuStatus.LEGACY_READY) {
+            return TargetFileInfo(
+                exists = false,
+                sizeBytes = -1L,
+                sha256 = "",
+                error = "Storage permission (API 24-29) not granted.",
+            )
+        }
+        val file = File(region.mgrpMetaPath)
+        if (!file.isFile) {
+            return TargetFileInfo(exists = false, sizeBytes = 0L, sha256 = "")
+        }
+        return try {
+            TargetFileInfo(
+                exists = true,
+                sizeBytes = file.length(),
+                sha256 = computeSha256(file),
+            )
+        } catch (t: Throwable) {
+            TargetFileInfo(
+                exists = false,
+                sizeBytes = -1L,
+                sha256 = "",
+                error = "Failed to inspect addres.meta: ${t.message}",
+            )
+        }
+    }
+
+    override fun listGameAssetFiles(region: GameRegion): AssetFileListing {
+        if (checkStatus() != ShizukuStatus.LEGACY_READY) {
+            return AssetFileListing(
+                ok = false,
+                truncated = false,
+                error = "Storage permission (API 24-29) not granted.",
+            )
+        }
+        return FileTreeLister.parseGzipListing(
+            FileTreeLister.listRelativeFilesGzip(region.assetsRootPath),
+        )
+    }
+
     override fun release() {
         // No remote service to unbind.
     }

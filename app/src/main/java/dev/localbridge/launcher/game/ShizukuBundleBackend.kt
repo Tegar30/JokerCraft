@@ -6,6 +6,7 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
+import android.os.RemoteException
 import rikka.shizuku.Shizuku
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -33,7 +34,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
             .daemon(false)
             .processNameSuffix("shizuku_fs")
             .debuggable(false)
-            .version(2)
+            .version(3)
             .tag("localbridge_shizuku_fs")
     }
 
@@ -214,6 +215,125 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 message = "Failed to sync MGRP cache via Shizuku: ${t.message}",
             )
         }
+    }
+
+    override fun readRealVersionXml(region: GameRegion): RealVersionReadResult {
+        if (checkStatus() != ShizukuStatus.READY) {
+            return RealVersionReadResult(
+                exists = false,
+                error = "Shizuku is not ready (${checkStatus()}).",
+            )
+        }
+        val svc = getOrBindService()
+            ?: return RealVersionReadResult(
+                exists = false,
+                error = "Failed to connect to Shizuku UserService.",
+            )
+        return try {
+            val targetPath = when {
+                svc.targetExists(region.realVersionXmlPath) -> region.realVersionXmlPath
+                svc.targetExists(region.realVersionXmlFallbackPath) -> region.realVersionXmlFallbackPath
+                else -> return RealVersionReadResult(exists = false)
+            }
+            val totalSize = svc.getTargetSize(targetPath)
+            if (totalSize < 0L) {
+                return RealVersionReadResult(exists = false, error = "Unable to stat realversion.xml.")
+            }
+            if (totalSize == 0L) {
+                return RealVersionReadResult(exists = true, content = "", sizeBytes = 0L)
+            }
+            val maxBytes = FileTreeLister.MAX_REAL_VERSION_BYTES
+            val truncated = totalSize > maxBytes
+            val toRead = minOf(totalSize, maxBytes.toLong()).toInt()
+            val bytes = svc.readTargetChunk(targetPath, 0L, toRead)
+                ?: return RealVersionReadResult(exists = true, error = "Failed to read realversion.xml bytes.")
+            RealVersionReadResult(
+                exists = true,
+                content = bytes.toString(Charsets.UTF_8),
+                sizeBytes = totalSize,
+                truncated = truncated,
+            )
+        } catch (e: RemoteException) {
+            RealVersionReadResult(exists = false, error = formatStaleShizukuError(e))
+        } catch (t: Throwable) {
+            RealVersionReadResult(exists = false, error = "Failed to read realversion.xml via Shizuku: ${t.message}")
+        }
+    }
+
+    override fun inspectMgrpMeta(region: GameRegion): TargetFileInfo {
+        val status = checkStatus()
+        if (status != ShizukuStatus.READY) {
+            return TargetFileInfo(
+                exists = false,
+                sizeBytes = -1L,
+                sha256 = "",
+                error = "Shizuku is not ready ($status).",
+            )
+        }
+        val svc = getOrBindService()
+            ?: return TargetFileInfo(
+                exists = false,
+                sizeBytes = -1L,
+                sha256 = "",
+                error = "Failed to connect to Shizuku UserService.",
+            )
+        return try {
+            val metaPath = region.mgrpMetaPath
+            if (!svc.targetExists(metaPath)) {
+                TargetFileInfo(exists = false, sizeBytes = 0L, sha256 = "")
+            } else {
+                val size = svc.getTargetSize(metaPath)
+                val sha = svc.getTargetSha256(metaPath).orEmpty()
+                TargetFileInfo(exists = true, sizeBytes = size, sha256 = sha)
+            }
+        } catch (e: RemoteException) {
+            TargetFileInfo(exists = false, sizeBytes = -1L, sha256 = "", error = formatStaleShizukuError(e))
+        } catch (t: Throwable) {
+            TargetFileInfo(
+                exists = false,
+                sizeBytes = -1L,
+                sha256 = "",
+                error = "Failed to inspect addres.meta via Shizuku: ${t.message}",
+            )
+        }
+    }
+
+    override fun listGameAssetFiles(region: GameRegion): AssetFileListing {
+        val status = checkStatus()
+        if (status != ShizukuStatus.READY) {
+            return AssetFileListing(
+                ok = false,
+                truncated = false,
+                error = "Shizuku is not ready ($status).",
+            )
+        }
+        val svc = getOrBindService()
+            ?: return AssetFileListing(
+                ok = false,
+                truncated = false,
+                error = "Failed to connect to Shizuku UserService.",
+            )
+        return try {
+            val payload = svc.listRelativeFilesGzip(region.assetsRootPath)
+            FileTreeLister.parseGzipListing(payload)
+        } catch (e: RemoteException) {
+            AssetFileListing(ok = false, truncated = false, error = formatStaleShizukuError(e))
+        } catch (e: AbstractMethodError) {
+            AssetFileListing(ok = false, truncated = false, error = formatStaleShizukuError(e))
+        } catch (e: SecurityException) {
+            AssetFileListing(ok = false, truncated = false, error = formatStaleShizukuError(e))
+        } catch (t: Throwable) {
+            AssetFileListing(
+                ok = false,
+                truncated = false,
+                error = "Failed to list game assets via Shizuku: ${t.message}",
+            )
+        }
+    }
+
+    private fun formatStaleShizukuError(t: Throwable): String {
+        val detail = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+        return "Shizuku service stub appears outdated or disconnected ($detail). Please restart Shizuku and retry."
     }
 
     override fun release() {

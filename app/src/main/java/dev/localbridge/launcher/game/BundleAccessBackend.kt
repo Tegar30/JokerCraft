@@ -34,6 +34,14 @@ data class BackendOpResult(
     val message: String,
 )
 
+data class RealVersionReadResult(
+    val exists: Boolean,
+    val content: String = "",
+    val sizeBytes: Long = 0L,
+    val truncated: Boolean = false,
+    val error: String = "",
+)
+
 interface BundleAccessBackend {
     fun checkStatus(): ShizukuStatus
     fun requestPermission(requestCode: Int)
@@ -43,5 +51,11 @@ interface BundleAccessBackend {
     fun writePatchedFrom(region: GameRegion, sourceFile: File): BackendOpResult
     fun restoreOriginalFrom(region: GameRegion, backupFile: File): BackendOpResult
     fun syncMgrpMeta(region: GameRegion, dataDir: File): MgrpMetaSyncResult
+    fun readRealVersionXml(region: GameRegion): RealVersionReadResult =
+        RealVersionReadResult(exists = false, error = "Not supported by this backend.")
+    fun inspectMgrpMeta(region: GameRegion): TargetFileInfo =
+        TargetFileInfo(exists = false, sizeBytes = -1L, sha256 = "", error = "Not supported by this backend.")
+    fun listGameAssetFiles(region: GameRegion): AssetFileListing =
+        AssetFileListing(ok = false, truncated = false, error = "Not supported by this backend.")
     fun release()
 }

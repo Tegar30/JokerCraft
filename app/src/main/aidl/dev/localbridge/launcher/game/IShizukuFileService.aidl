@@ -10,5 +10,6 @@ interface IShizukuFileService {
     boolean commitWriteTarget() = 7;
     void abortWriteTarget() = 8;
     int forceStopGame(String packageName) = 9;
+    byte[] listRelativeFilesGzip(String rootDir) = 10;
     void destroy() = 16777114;
 }
