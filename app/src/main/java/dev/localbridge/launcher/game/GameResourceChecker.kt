@@ -71,13 +71,39 @@ class GameResourceChecker(
         region: GameRegion,
         activeCodeDir: File,
         dataDir: File,
+        isCancelled: AtomicBoolean = AtomicBoolean(false),
+        onProgress: (percent: Int, stepLabel: String) -> Unit = { _, _ -> },
+    ): ResourceCheckReport = runStandardCheck(
+        region = region,
+        activeCodeDir = activeCodeDir,
+        dataDir = dataDir,
+        isCancelled = { isCancelled.get() },
+        onProgress = onProgress,
+    )
+
+    fun runStandardCheck(
+        region: GameRegion,
+        activeCodeDir: File,
+        dataDir: File,
+        isCancelled: () -> Boolean,
+        onProgress: (percent: Int, stepLabel: String) -> Unit = { _, _ -> },
     ): ResourceCheckReport {
-        val outcome = runStandardChecksInternal(region, activeCodeDir, dataDir)
+        val outcome = runStandardChecksInternal(
+            region = region,
+            activeCodeDir = activeCodeDir,
+            dataDir = dataDir,
+            includeAssetListing = false,
+            isCancelled = isCancelled,
+            onProgress = onProgress,
+        )
+        if (!outcome.cancelled) {
+            onProgress(100, "Resource check completed.")
+        }
         return buildReport(
             mode = ResourceCheckMode.STANDARD,
             region = region,
             items = outcome.items,
-            cancelled = false,
+            cancelled = outcome.cancelled,
         )
     }
 
@@ -108,8 +134,22 @@ class GameResourceChecker(
             return buildReport(ResourceCheckMode.FULL, region, items, cancelled = true)
         }
 
-        val std = runStandardChecksInternal(region, activeCodeDir, dataDir)
+        val std = runStandardChecksInternal(
+            region = region,
+            activeCodeDir = activeCodeDir,
+            dataDir = dataDir,
+            includeAssetListing = true,
+            isCancelled = isCancelled,
+            onProgress = { pct, label ->
+                // Map standard sub-steps (0..100) into 5..48% for Full mode.
+                val mapped = 5 + ((pct.coerceIn(0, 100) * 43) / 100)
+                onProgress(mapped, label)
+            },
+        )
         items.addAll(std.items)
+        if (std.cancelled) {
+            return buildReport(ResourceCheckMode.FULL, region, items, cancelled = true)
+        }
 
         onProgress(50, "Comparing addres.meta entries against device files...")
         if (isCancelled()) {
@@ -151,37 +191,65 @@ class GameResourceChecker(
         val items: List<CheckItem>,
         val localMeta: MetaParseResult?,
         val assetListing: AssetFileListing?,
+        val cancelled: Boolean = false,
     )
 
     private fun runStandardChecksInternal(
         region: GameRegion,
         activeCodeDir: File,
         dataDir: File,
+        includeAssetListing: Boolean,
+        isCancelled: () -> Boolean = { false },
+        onProgress: (percent: Int, stepLabel: String) -> Unit = { _, _ -> },
     ): StandardRunOutcome {
         val items = mutableListOf<CheckItem>()
         val backendStatus = backend.checkStatus()
         val backendReady = isBackendReady(backendStatus)
 
         // 1. realversion.xml (informational only; never force match 1.3.139.375.1 vs 1.3.143.375.1).
+        onProgress(15, "Checking realversion.xml...")
+        if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
         items.add(checkRealVersionXml(region, backendReady))
 
         // 2. logic.unity3d & backup status via GameBundleManager.getSnapshot().
+        onProgress(35, "Checking logic.unity3d & backup...")
+        if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
         val snapshot = bundleSnapshotProvider(region)
         items.add(checkLogicBundle(snapshot))
 
         // 3. Game addres.meta vs local cache copy.
+        onProgress(55, "Checking MGRP addres.meta sync...")
+        if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
         val localMetaFile = File(dataDir, region.mgrpCacheRelativePath())
         items.add(checkMgrpMetaSync(region, backendReady, localMetaFile))
 
-        // 4. .part remnants scan (single IPC listing reused by Full mode).
-        val assetListing = if (backendReady) backend.listGameAssetFiles(region) else null
-        items.add(checkPartRemnants(backendReady, assetListing))
+        // 4. .part remnants scan: skip full device traversal in Standard mode so it stays fast on Android 11+.
+        onProgress(75, if (includeAssetListing) "Scanning game assets for .part files..." else "Skipping full .part scan in Standard mode...")
+        if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
+        val assetListing = if (includeAssetListing && backendReady) backend.listGameAssetFiles(region) else null
+        items.add(
+            if (includeAssetListing) {
+                checkPartRemnants(backendReady, assetListing)
+            } else {
+                CheckItem(
+                    id = "part_remnants",
+                    title = "Incomplete .part Files",
+                    status = CheckStatus.OK,
+                    message = "Skipped in Standard mode — run Full Check to scan all assets.",
+                    details = mapOf("skipped" to "true"),
+                )
+            },
+        )
 
         // 5. Server core files in active/ + 4 ports.
+        onProgress(85, "Checking server tables & ports...")
+        if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
         items.add(checkServerCoreFiles(activeCodeDir))
         items.add(checkServerPorts(portsStatusProvider()))
 
         // 6. Local addres.meta case-duplicate scan (identical regex rule to check_ace_symptoms.py).
+        onProgress(95, "Scanning local addres.meta...")
+        if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
         val (dupItem, parsedMeta) = checkLocalMetaCaseDuplicates(region, localMetaFile)
         items.add(dupItem)
 
@@ -678,8 +746,11 @@ class GameResourceChecker(
         )
 
         // Matches _META_ASSET_PAT in C:\ace_work\tools\check_ace_symptoms.py
+        // MGRP addres.meta concatenates asset paths with no delimiter, and some filenames contain spaces/apostrophes
+        // (e.g. "Art/monster_line_pink 1.unity3dArt/bolthammer_skill2_effect_2.unity3d").
+        // Prevent any match from crossing an earlier asset extension or stopping mid-filename on spaces.
         private val META_ASSET_REGEX = Regex(
-            """(?:^|(?<=[\u0000-\u0020])|(?<=\.unity3d)|(?<=\.bnk)|(?<=\.wem)|(?<=\.mp4)|(?<=\.bytes))([A-Za-z0-9_.-]+/[A-Za-z0-9_./-]*?\.(?:unity3d|bnk|wem|mp4|bytes))""",
+            """(?:^|(?<=[^A-Za-z0-9_./' -])|(?<=\.unity3d)|(?<=\.bnk)|(?<=\.wem)|(?<=\.mp4)|(?<=\.bytes))((?:(?!\.(?:unity3d|bnk|wem|mp4|bytes))[A-Za-z0-9_.'-])+/(?:(?!\.(?:unity3d|bnk|wem|mp4|bytes))[A-Za-z0-9_./' -])*?\.(?:unity3d|bnk|wem|mp4|bytes))""",
         )
 
         private val AUDIT_OK_REGEX = Regex(""""OK"\s*:\s*(\d+)""")

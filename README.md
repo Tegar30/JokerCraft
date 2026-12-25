@@ -1,4 +1,4 @@
-# JokerCraft Launcher (`0.5.2`)
+# JokerCraft Launcher (`0.5.3`)
 
 Android Foreground Service + Chaquopy launcher for running the local ACECRAFT offline server on `127.0.0.1` (ports `3000`, `4000`, Admin UI `18081`, and virtual CDN `18082`) in an isolated `:server` process, with Shizuku-based offline bundle and metadata management.
 
@@ -9,7 +9,14 @@ Android Foreground Service + Chaquopy launcher for running the local ACECRAFT of
 - **Fixed Cross-Region CDN Mismatch:** Eliminates the Asia-to-US CDN misrouting that previously triggered ~`3 GB` download popups and `16.91 MB` Recruit downloads.
 - **Verified Offline Flow:** Both Asia and US regions pass Airplane Mode testing through to the in-game lobby.
 
-## What's New in `v0.5.2`
+## What's New in `v0.5.3`
+- **Resource Check (Standard & Full Modes):** Opens `ResourceCheckBottomSheet` from Card 3 (`btnCheckResources`) to check `realversion.xml`, `logic.unity3d` and backup status, `addres.meta` SHA-256 sync, leftover `.part` files, core server files, 4-port status (`3000`, `4000`, `18081`, `18082`), and case-only duplicates in `addres.meta`. Full Mode checks ~`14,316` entries with progress and cancellation using the read-only Shizuku AIDL method `listRelativeFilesGzip` (UserService `v3`).
+- **Admin Data Audit (`admin_data_audit.py`):** Runs inside `:server` (best-effort, no PIN/save access) and atomically writes `filesDir/user_data/data_audit_latest.json` for Resource Check, also available via read-only `GET /api/debug/data_audit`.
+- **Sanitized Resource Check in Export Logs:** Caches the latest sanitized report at `filesDir/logs/last_resource_check.txt` and attaches it to **Export Logs** when present.
+- **Lifecycle & Single-Source Config Refactor:** Extracted server lifecycle/polling into `ServerLifecycle.kt` and unified game target metadata (packages, sizes, SHA-256) in `app/src/main/python/game_targets.json` (read by `game_targets.py`, Gradle `verifyOfflinePatchAsset`, and generated `GeneratedGameTargets.kt`).
+- **OTA Compatibility Note:** Import `ace_server_full_0.5.3.zip` (`min_full_version: "0.5.3"`) to enable admin data auditing. Keeping an older `v0.5.2` server bundle still runs normally, and Resource Check displays an informational `WARN` indicating `admin_data_audit.py` is missing.
+
+## Highlights from `v0.5.2` (Dual-Region `375.1`)
 
 ### Launcher Features (No ADB Required for End Users)
 - **Automatic `addres.meta` Sync:** Automatically syncs per-region `addres.meta` from the game's `.mgrp_cache` directory via Shizuku or legacy storage (`MgrpMetaSyncer.kt`, no AIDL changes).
@@ -23,7 +30,7 @@ Android Foreground Service + Chaquopy launcher for running the local ACECRAFT of
 - **Hardened `/api/debug/export_report`:** Sanitizes exported logs and excludes `offline_save.json` by default (pass `?include_save=1` only when a local save backup is explicitly needed).
 
 ## Version & Build Specs
-- **App Version:** `0.5.2` (`versionCode 3`)
+- **App Version:** `0.5.3` (`versionCode 4`)
 - **Gradle / AGP / Kotlin:** `8.11.1` / `8.7.3` / `2.0.21`
 - **Chaquopy:** `16.1.0` (Python `3.11`)
 - **ABIs:** `arm64-v8a`, `armeabi-v7a` (`minSdk 24`, `targetSdk 35`)
@@ -32,9 +39,17 @@ Android Foreground Service + Chaquopy launcher for running the local ACECRAFT of
 > **CI Note for `zstandard`:**
 > If `zstandard` wheels for `armeabi-v7a` ever fail to resolve on GitHub Actions, change `abiFilters += listOf("arm64-v8a", "armeabi-v7a")` in `app/build.gradle.kts` to `abiFilters += listOf("arm64-v8a")`.
 
-## Downloads & Verified Checksums (`v0.5.2`)
-Release page: [GitHub Release v0.5.2](https://github.com/Tegar30/JokerCraft/releases/tag/v0.5.2)
+## Downloads & Verified Checksums (`v0.5.3` OTA Staging / `v0.5.2` Release)
+Latest published APK release page: [GitHub Release v0.5.2](https://github.com/Tegar30/JokerCraft/releases/tag/v0.5.2)
 
+### `v0.5.3` Server OTA Bundles (Built Locally)
+| Artifact | Size (bytes) | SHA-256 | Notes |
+| --- | ---: | --- | --- |
+| `ace_server_full_0.5.3.zip` | `3,241,731` | `b1516fb10cfb25cbf70fc2835c4fe37f3b3eb9fae9665a811431fe0bcd81a689` | Full server + `375.1` data + `admin_data_audit.py` (`100` files, `min_full_version` `0.5.3`) |
+| `ace_server_code_0.5.3.zip` | `186,728` | `829bcc1a375b136f1ce52305cbd74ad0258d35f8d258f33ccc56fe44e419cfae` | Code-only update + `admin_data_audit.py` (`20` files, requires `0.5.3` full bundle) |
+| `manifest.json` | `696` | `f68ddc4aef87df09d80d2e1efad0d1b25b6dfc96b08ddd41d21ab2c6bf1addd0` | OTA release manifest (`save_schema_version: 1`) |
+
+### `v0.5.2` Published Release Artifacts
 | Artifact | Size (bytes) | SHA-256 | Notes |
 | --- | ---: | --- | --- |
 | `JokerCraft-Launcher-v0.5.2.apk` | `49,420,051` | `1e255558ddcef6ec4edd0249c563fb5a71f2917cf1d2e418957700b6407de310` | Signed release APK |
@@ -44,7 +59,7 @@ Release page: [GitHub Release v0.5.2](https://github.com/Tegar30/JokerCraft/rele
 
 Server bundles (`ace_server_full_*.zip`, `ace_server_code_*.zip`) and game assets are not stored in the Git tree; they are attached as release assets.
 
-## Install & Upgrade Guide (`v0.5.2`)
+## Install & Upgrade Guide (`v0.5.3`)
 
 ### Prerequisites
 - **Android 11+:** Shizuku installed and running via Wireless Debugging or ADB.
@@ -52,11 +67,12 @@ Server bundles (`ace_server_full_*.zip`, `ace_server_code_*.zip`) and game asset
 - **Game Version:** Official ACECRAFT `375.1` (`1.3.143.375.1`) for Asia (`com.vizta.wefly`) and/or US (`com.vizta.weflyam`).
 
 ### Upgrade & Setup Steps
-1. **Install over existing Launcher:** Install `JokerCraft-Launcher-v0.5.2.apk` directly over your previous version (**do not uninstall**, so internal saves in `filesDir/user_data` stay intact).
+1. **Install over existing Launcher:** Install `JokerCraft-Launcher-v0.5.3.apk` directly over your previous version (**do not uninstall**, so internal saves in `filesDir/user_data` stay intact).
 2. **Prepare game metadata (fresh installs):** Launch the official game online at least once so `.mgrp_cache/addres.meta` is populated on the device.
-3. **Import Full Bundle:** Open **JokerCraft Launcher**, tap **Unrestricted Battery** to prevent OEM battery savers from killing `:server`, then tap **Import ZIP (Full / Code Only)** and select `ace_server_full_0.5.2.zip` (required because `min_full_version` is now `0.5.2`; use `ace_server_code_0.5.2.zip` only for subsequent code-only updates on top of `0.5.2`).
+3. **Import Full Bundle:** Open **JokerCraft Launcher**, tap **Unrestricted Battery** to prevent OEM battery savers from killing `:server`, then tap **Import ZIP (Full / Code Only)** and select `ace_server_full_0.5.3.zip` (required to enable `admin_data_audit.py` and because `min_full_version` is `0.5.3`; older `v0.5.2` bundles show an informational `WARN` during Resource Check).
 4. **Start Server:** Tap **Start Server** and wait until the 2×2 grid shows `3000: ON`, `4000: ON`, `18081: ON`, and `18082: ON`.
 5. **Open Admin UI:** Tap **Open Admin UI (127.0.0.1:18081)** and use **Copy PIN** to sign in.
+6. **Restart Shizuku (if upgrading from `v0.5.2`):** Restart Shizuku once if prompted so the `v3` UserService stub loads for Full Resource Check.
 
 ### Admin UI Port
 The Admin UI binds to `127.0.0.1:18081` by default to avoid conflicts with other local services on port `8080`. Set the environment variable `ACE_ADMIN_PORT` (valid range `1`–`65535`) to override; out-of-range or invalid values fall back to `18081`.
@@ -96,7 +112,7 @@ The GitHub Release tag `patch-assets-375-1-msdk` stores `logic_offline.unity3d` 
 ### Updating for a Newer Game Version
 1. Generate a new offline patch matching the updated official `logic.unity3d`.
 2. Upload the new patch to a new asset release tag.
-3. Update the size/SHA-256 constants in `app/src/main/python/game_targets.py` / `app/build.gradle.kts` and the download tag/SHA-256 in `.github/workflows/build-apk.yml`.
+3. Update the size/SHA-256 constants in `app/src/main/python/game_targets.json` (single source of truth for `game_targets.py`, Gradle, and Kotlin) and the download tag/SHA-256 in `.github/workflows/build-apk.yml`.
 
 ## Support
 Support is optional and voluntary to help cover development time, Android device testing, and ongoing Launcher maintenance: [https://ko-fi.com/satanblessu](https://ko-fi.com/satanblessu).

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
 import android.os.RemoteException
+import android.os.SystemClock
 import rikka.shizuku.Shizuku
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -27,6 +28,9 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
     @Volatile
     private var bindLatch: CountDownLatch? = null
 
+    @Volatile
+    private var lastBindFailureElapsedMs: Long = 0L
+
     private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
         Shizuku.UserServiceArgs(
             ComponentName(appContext.packageName, ShizukuFileUserService::class.java.name)
@@ -41,6 +45,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             remoteService = if (service != null && service.pingBinder()) {
+                lastBindFailureElapsedMs = 0L
                 IShizukuFileService.Stub.asInterface(service)
             } else {
                 null
@@ -339,6 +344,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
     override fun release() {
         synchronized(bindLock) {
             remoteService = null
+            lastBindFailureElapsedMs = 0L
             try {
                 Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
             } catch (_: Throwable) {
@@ -388,12 +394,18 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
             return current
         }
         if (checkStatus() != ShizukuStatus.READY) {
+            lastBindFailureElapsedMs = 0L
             return null
         }
         synchronized(bindLock) {
             val recheck = remoteService
             if (recheck != null && recheck.asBinder().pingBinder()) {
                 return recheck
+            }
+            val now = SystemClock.elapsedRealtime()
+            val lastFail = lastBindFailureElapsedMs
+            if (lastFail > 0L && (now - lastFail) < BIND_FAILURE_COOLDOWN_MS) {
+                return null
             }
             remoteService = null
             val latch = CountDownLatch(1)
@@ -402,11 +414,18 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 Shizuku.bindUserService(userServiceArgs, serviceConnection)
                 latch.await(BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             } catch (_: Throwable) {
+                lastBindFailureElapsedMs = SystemClock.elapsedRealtime()
                 return null
             } finally {
                 bindLatch = null
             }
-            return remoteService?.takeIf { it.asBinder().pingBinder() }
+            val bound = remoteService?.takeIf { it.asBinder().pingBinder() }
+            if (bound == null) {
+                lastBindFailureElapsedMs = SystemClock.elapsedRealtime()
+            } else {
+                lastBindFailureElapsedMs = 0L
+            }
+            return bound
         }
     }
 
@@ -428,5 +447,6 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
     companion object {
         private const val CHUNK_SIZE = 256 * 1024
         private const val BIND_TIMEOUT_SECONDS = 8L
+        private const val BIND_FAILURE_COOLDOWN_MS = 5_000L
     }
 }

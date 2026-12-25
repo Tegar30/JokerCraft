@@ -16,8 +16,8 @@ android {
         applicationId = "dev.localbridge.launcher"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.5.2"
+        versionCode = 4
+        versionName = "0.5.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

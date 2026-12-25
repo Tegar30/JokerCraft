@@ -78,6 +78,8 @@
     <string name="resource_check_running_standard">Running standard checks…</string>
     <string name="resource_check_running_full">Starting full check (~14,316 files)…</string>
     <string name="resource_check_cancelling">Cancelling…</string>
+    <string name="resource_check_cancelled">Check cancelled. Buttons unlocked.</string>
+    <string name="resource_check_timeout">Standard check timed out after 15s (Shizuku may be slow or unresponsive). Restart Shizuku and retry.</string>
     <string name="resource_check_done">Done</string>
     <string name="resource_check_error">Check failed: %1$s</string>
     <string name="btn_check_standard">Re-run Standard</string>

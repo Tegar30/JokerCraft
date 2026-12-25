@@ -121,15 +121,16 @@ class GameResourceCheckerTest {
         assertEquals(ResourceCheckMode.STANDARD, report.mode)
         assertEquals(0, report.summary.failCount)
         assertEquals(0, report.summary.warnCount)
+        assertEquals(0, backend.listCallCount)
         assertEquals(CheckStatus.OK, findItem(report, "realversion_xml").status)
         assertTrue(findItem(report, "realversion_xml").message.contains("1.3.141.373.5"))
         assertEquals(CheckStatus.OK, findItem(report, "mgrp_meta_sync").status)
-        assertEquals(CheckStatus.OK, findItem(report, "part_remnants").status)
+        assertEquals("true", findItem(report, "part_remnants").details["skipped"])
         assertEquals(CheckStatus.OK, findItem(report, "mgrp_meta_case_duplicates").status)
     }
 
     @Test
-    fun standardCheckWarnsOnPartRemnantsMetaMismatchBadXmlAndCaseDuplicates() {
+    fun standardCheckWarnsOnMetaMismatchBadXmlAndCaseDuplicatesAndSkipsFullListing() {
         val codeDir = setupActiveCodeDir()
         val dataDir = tempFolder.newFolder("user_data_warn")
         writeLocalMeta(
@@ -146,22 +147,94 @@ class GameResourceCheckerTest {
                 entries = listOf(AssetFileEntry("lua/temp.unity3d.part", 12L)),
             ),
         )
+        val progressSteps = mutableListOf<Int>()
         val checker = GameResourceChecker(
             backend = backend,
             bundleSnapshotProvider = { patchedSnapshot() },
             portsStatusProvider = { PortsStatus(login3000 = true, game4000 = true, admin = true, cdn = true) },
         )
 
-        val report = checker.runStandardCheck(GameRegion.US, codeDir, dataDir)
+        val report = checker.runStandardCheck(
+            region = GameRegion.US,
+            activeCodeDir = codeDir,
+            dataDir = dataDir,
+            onProgress = { pct, _ -> progressSteps.add(pct) },
+        )
         assertEquals(0, report.summary.failCount)
+        assertEquals(0, backend.listCallCount)
+        assertTrue("Expected incremental progress steps, got $progressSteps", progressSteps.size >= 5)
+        assertEquals(100, progressSteps.last())
         assertEquals(CheckStatus.WARN, findItem(report, "realversion_xml").status)
         assertEquals(CheckStatus.WARN, findItem(report, "mgrp_meta_sync").status)
-        val partItem = findItem(report, "part_remnants")
-        assertEquals(CheckStatus.WARN, partItem.status)
-        assertTrue(partItem.details["samples"].orEmpty().contains("lua/temp.unity3d.part"))
+        val stdPartItem = findItem(report, "part_remnants")
+        assertEquals(CheckStatus.OK, stdPartItem.status)
+        assertEquals("true", stdPartItem.details["skipped"])
         val dupItem = findItem(report, "mgrp_meta_case_duplicates")
         assertEquals(CheckStatus.WARN, dupItem.status)
         assertTrue(dupItem.details["samples"].orEmpty().contains("Art/DarkClaw.unity3d"))
+
+        // Full mode still runs asset listing and flags .part remnants.
+        val fullReport = checker.runFullCheck(GameRegion.US, codeDir, dataDir)
+        assertEquals(1, backend.listCallCount)
+        val fullPartItem = findItem(fullReport, "part_remnants")
+        assertEquals(CheckStatus.WARN, fullPartItem.status)
+        assertTrue(fullPartItem.details["samples"].orEmpty().contains("lua/temp.unity3d.part"))
+    }
+
+    @Test
+    fun parseMgrpMetaEntriesHandlesSpacesApostrophesAndConcatenatedPathsWithoutMerging() {
+        val sample = (
+            "\u0006\u0041\u0087UI/Form_WeFly_SDLogin.unity3d" +
+                "Art/flymouse.unity3d" +
+                "Art/monster_line_pink 1.unity3d" +
+                "Art/bolthammer_skill2_effect_2.unity3d" +
+                "Art/nightmarebarrel _monster1.unity3d" +
+                "Art/meanfool_bullet1.unity3d" +
+                "Animations/Ani_SDLogin_ComBtn - Copy.unity3d" +
+                "Animations/Ani_SDLogin_ComBtn.unity3d" +
+                "Art/Hero'sArrival.unity3d" +
+                "Art/Hero'sArrivalPlus.unity3d" +
+                "Material/GenSenMaruGothicRUTTF-Bold Atlas Material_white.unity3d" +
+                "Material/Dracula_skill_item_line.unity3d" +
+                "Material/UIVFX_Pet_Glow_6 1.unity3d" +
+                "Material/UIVFX_Pet_Glow_6.unity3d" +
+                "Art/DarkClaw.unity3d" +
+                "Art/darkclaw.unity3d" +
+                "UnityFS\u0000"
+            ).toByteArray(Charsets.ISO_8859_1)
+
+        val parsed = GameResourceChecker.parseMgrpMetaEntries(sample)
+        assertEquals(
+            listOf(
+                "UI/Form_WeFly_SDLogin.unity3d",
+                "Art/flymouse.unity3d",
+                "Art/monster_line_pink 1.unity3d",
+                "Art/bolthammer_skill2_effect_2.unity3d",
+                "Art/nightmarebarrel _monster1.unity3d",
+                "Art/meanfool_bullet1.unity3d",
+                "Animations/Ani_SDLogin_ComBtn - Copy.unity3d",
+                "Animations/Ani_SDLogin_ComBtn.unity3d",
+                "Art/Hero'sArrival.unity3d",
+                "Art/Hero'sArrivalPlus.unity3d",
+                "Material/GenSenMaruGothicRUTTF-Bold Atlas Material_white.unity3d",
+                "Material/Dracula_skill_item_line.unity3d",
+                "Material/UIVFX_Pet_Glow_6 1.unity3d",
+                "Material/UIVFX_Pet_Glow_6.unity3d",
+                "Art/DarkClaw.unity3d",
+            ),
+            parsed.uniquePaths,
+        )
+        assertEquals(16, parsed.entryCount)
+        assertTrue(parsed.uniquePaths.none { it.indexOf(".unity3d") != it.lastIndexOf(".unity3d") })
+        assertEquals(
+            listOf("Art/DarkClaw.unity3d", "Art/darkclaw.unity3d"),
+            parsed.caseDuplicates["art/darkclaw.unity3d"],
+        )
+
+        // Also guard against a standalone corrupted tail prefix from the old regex output.
+        val tailPrefix = "1.unity3dArt/bolthammer_skill2_effect_2.unity3d".toByteArray(Charsets.ISO_8859_1)
+        val tailParsed = GameResourceChecker.parseMgrpMetaEntries(tailPrefix)
+        assertEquals(listOf("Art/bolthammer_skill2_effect_2.unity3d"), tailParsed.uniquePaths)
     }
 
     @Test
