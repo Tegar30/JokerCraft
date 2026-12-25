@@ -1,6 +1,7 @@
-"""Unit tests for game_targets.py."""
+"""Unit tests for game_targets.py and its single source game_targets.json."""
 from __future__ import annotations
 
+import json
 import pathlib
 import sys
 import unittest
@@ -13,6 +14,31 @@ import game_targets  # noqa: E402
 
 
 class GameTargetTests(unittest.TestCase):
+    def test_loaded_from_json_without_drift(self) -> None:
+        json_path = PYTHON_SRC / "game_targets.json"
+        self.assertTrue(json_path.is_file())
+        self.assertEqual(game_targets.GAME_TARGETS_JSON_PATH.resolve(), json_path.resolve())
+        manifest = json.loads(json_path.read_text(encoding="utf-8"))
+        self.assertEqual(game_targets.DEFAULT_REGION, manifest["default_region"])
+        self.assertEqual(set(game_targets.GAME_TARGETS), set(manifest["regions"].keys()))
+        for key, cfg in manifest["regions"].items():
+            target = game_targets.get_target(key)
+            self.assertEqual(target.package_name, cfg["package_name"])
+            self.assertEqual(target.client_version, cfg["client_version"])
+            self.assertEqual(target.logic_backup_size, manifest["logic_original"]["size_bytes"])
+            self.assertEqual(target.logic_backup_sha256, manifest["logic_original"]["sha256"])
+            self.assertEqual(target.logic_patched_size, manifest["logic_patched"]["size_bytes"])
+            self.assertEqual(target.logic_patched_sha256, manifest["logic_patched"]["sha256"])
+
+        py_source = (PYTHON_SRC / "game_targets.py").read_text(encoding="utf-8")
+        self.assertIn("game_targets.json", py_source)
+        self.assertNotIn("13089888", py_source)
+        self.assertNotIn("13_089_888", py_source)
+        self.assertNotIn("13095904", py_source)
+        self.assertNotIn("13_095_904", py_source)
+        self.assertNotIn("ba9f4c15", py_source)
+        self.assertNotIn("67485e32", py_source)
+
     def test_regions_present(self) -> None:
         self.assertEqual(set(game_targets.GAME_TARGETS), {"as", "us"})
 
@@ -44,6 +70,7 @@ class GameTargetTests(unittest.TestCase):
     def test_asia_profile(self) -> None:
         as_ = game_targets.get_target("as")
         self.assertEqual(as_.package_name, "com.vizta.wefly")
+        self.assertIsNone(as_.client_version)
         self.assertEqual(as_.logic_backup_size, 13_089_888)
         self.assertEqual(
             as_.logic_backup_sha256,

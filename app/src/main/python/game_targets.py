@@ -2,22 +2,19 @@
 
 Standalone module: does not import or replace offline_server.py.
 
-Plain dataclasses + one dict. Add a region by adding one GameTarget entry;
-split into files only if the table grows large.
-
-Data provenance:
-- Asia (com.vizta.wefly): values from existing repo evidence (README.md,
-  BundleAccessBackend.kt). Lobby version strings were NOT captured for Asia;
-  left as None so callers fail loudly instead of serving wrong values.
-- US (com.vizta.weflyam): confirmed lobby test data supplied by the task.
-  Wire tag/op mapping recorded verbatim from that confirmation, even where it
-  differs from sdp_schema.json (sApkUpdateAddr is tag 12 op6 here, tag 10 in
-  the base schema). Confirmed capture data wins for this profile.
+Loads its single source of truth from game_targets.json located alongside this
+file so Python (Chaquopy & unit tests), Gradle (verifyOfflinePatchAsset &
+GeneratedGameTargets.kt), Kotlin, and check_ace_symptoms.py share identical
+values without duplication.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
+
+GAME_TARGETS_JSON_PATH: Path = Path(__file__).resolve().parent / "game_targets.json"
 
 
 @dataclass(frozen=True)
@@ -30,8 +27,7 @@ class GameTarget:
     res_all_version: Optional[str] = None
     cdn_version: Optional[str] = None
     mini_patch_path: Optional[str] = None
-    # Deliberately empty unless a confirmed URL exists. US: only confirmed
-    # value is the tag-12 op6 field position, URL not captured here.
+    # Deliberately empty unless a confirmed URL exists.
     apk_update_addr: Optional[str] = None
     # Per-region wire tag/op confirmation (differs from base sdp_schema.json).
     lobby_wire: Mapping[str, int] = field(default_factory=dict)
@@ -59,48 +55,45 @@ class GameTarget:
         }
 
 
-GAME_TARGETS: Dict[str, GameTarget] = {
-    "as": GameTarget(
-        region="as",
-        package_name="com.vizta.wefly",
-        # Lobby strings not captured for Asia; do not guess. Matches 375.1
-        # KNOWN_ORIG_* / KNOWN_PATCHED_* in BundleAccessBackend.kt.
-        logic_backup_size=13_089_888,
-        logic_backup_sha256=(
-            "67485e3281dc4727cb28b573488e471c3db18a88324bb89f958195deacec87fb"
-        ),
-        logic_patched_size=13_095_904,
-        logic_patched_sha256=(
-            "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4"
-        ),
-    ),
-    "us": GameTarget(
-        region="us",
-        package_name="com.vizta.weflyam",
-        client_version="1.3.139.375.1",
-        res_patch_version="res_patch5_usa",
-        res_all_version="res_version5_usa",
-        cdn_version="23",
-        mini_patch_path="mini_patch_usa",
-        # sApkUpdateAddr goes on tag 12 op6 for US; never written to tag 4.
-        # URL itself not supplied -> left None.
-        lobby_wire={
-            "sClientVersion": 2,          # also tag 4 op8 variant confirmed
-            "sResPatchVersion": 5,        # op6
-            "sApkUpdateAddr": 12,         # op6
-        },
-        logic_backup_size=13_089_888,
-        logic_backup_sha256=(
-            "67485e3281dc4727cb28b573488e471c3db18a88324bb89f958195deacec87fb"
-        ),
-        logic_patched_size=13_095_904,
-        logic_patched_sha256=(
-            "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4"
-        ),
-    ),
-}
+def _load_game_targets_manifest(path: Path = GAME_TARGETS_JSON_PATH) -> Dict[str, Any]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(f"Expected JSON object in {path}")
+    return raw
 
-DEFAULT_REGION = "as"
+
+def _build_game_targets(manifest: Mapping[str, Any]) -> Dict[str, GameTarget]:
+    orig = manifest["logic_original"]
+    patched = manifest["logic_patched"]
+    orig_size = int(orig["size_bytes"])
+    orig_sha = str(orig["sha256"]).lower()
+    patched_size = int(patched["size_bytes"])
+    patched_sha = str(patched["sha256"]).lower()
+
+    targets: Dict[str, GameTarget] = {}
+    for region_key, cfg in manifest["regions"].items():
+        wire_raw = cfg.get("lobby_wire") or {}
+        targets[str(region_key)] = GameTarget(
+            region=str(region_key),
+            package_name=str(cfg["package_name"]),
+            client_version=cfg.get("client_version"),
+            res_patch_version=cfg.get("res_patch_version"),
+            res_all_version=cfg.get("res_all_version"),
+            cdn_version=cfg.get("cdn_version"),
+            mini_patch_path=cfg.get("mini_patch_path"),
+            apk_update_addr=cfg.get("apk_update_addr"),
+            lobby_wire={str(k): int(v) for k, v in wire_raw.items()},
+            logic_backup_size=int(cfg.get("logic_backup_size", orig_size)),
+            logic_backup_sha256=str(cfg.get("logic_backup_sha256", orig_sha)).lower(),
+            logic_patched_size=int(cfg.get("logic_patched_size", patched_size)),
+            logic_patched_sha256=str(cfg.get("logic_patched_sha256", patched_sha)).lower(),
+        )
+    return targets
+
+
+_MANIFEST: Dict[str, Any] = _load_game_targets_manifest()
+GAME_TARGETS: Dict[str, GameTarget] = _build_game_targets(_MANIFEST)
+DEFAULT_REGION: str = str(_MANIFEST.get("default_region", "as"))
 
 
 def get_target(region: Optional[str] = None) -> GameTarget:

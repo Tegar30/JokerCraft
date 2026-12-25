@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "default_region": "as",
+  "logic_original": {
+    "size_bytes": 13089888,
+    "sha256": "67485e3281dc4727cb28b573488e471c3db18a88324bb89f958195deacec87fb"
+  },
+  "logic_patched": {
+    "size_bytes": 13095904,
+    "sha256": "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4"
+  },
+  "regions": {
+    "as": {
+      "id": "asia",
+      "label": "Asia",
+      "package_name": "com.vizta.wefly",
+      "backup_dir_name": "game_backup",
+      "client_version": null,
+      "res_patch_version": null,
+      "res_all_version": null,
+      "cdn_version": null,
+      "mini_patch_path": null,
+      "apk_update_addr": null,
+      "lobby_wire": {}
+    },
+    "us": {
+      "id": "us",
+      "label": "US",
+      "package_name": "com.vizta.weflyam",
+      "backup_dir_name": "game_backup/us",
+      "client_version": "1.3.139.375.1",
+      "res_patch_version": "res_patch5_usa",
+      "res_all_version": "res_version5_usa",
+      "cdn_version": "23",
+      "mini_patch_path": "mini_patch_usa",
+      "apk_update_addr": null,
+      "lobby_wire": {
+        "sClientVersion": 2,
+        "sResPatchVersion": 5,
+        "sApkUpdateAddr": 12
+      }
+    }
+  }
+}

@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.security.MessageDigest
 
 plugins {
@@ -66,14 +68,94 @@ android {
     androidResources {
         noCompress += "unity3d"
     }
+
+    sourceSets {
+        getByName("main").java.srcDir(layout.buildDirectory.dir("generated/source/gameTargets"))
+    }
+}
+
+val gameTargetsJsonFile = layout.projectDirectory.file("src/main/python/game_targets.json")
+val generatedGameTargetsDir = layout.buildDirectory.dir("generated/source/gameTargets")
+
+@Suppress("UNCHECKED_CAST")
+fun loadGameTargetsManifest(jsonFile: java.io.File): Map<String, Any?> {
+    if (!jsonFile.isFile) {
+        throw GradleException("Missing game targets manifest: ${jsonFile.absolutePath}")
+    }
+    return JsonSlurper().parse(jsonFile) as Map<String, Any?>
+}
+
+val generateGameTargets by tasks.registering {
+    inputs.file(gameTargetsJsonFile)
+    outputs.dir(generatedGameTargetsDir)
+    doLast {
+        @Suppress("UNCHECKED_CAST")
+        val manifest = loadGameTargetsManifest(gameTargetsJsonFile.asFile)
+        @Suppress("UNCHECKED_CAST")
+        val orig = manifest["logic_original"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val patched = manifest["logic_patched"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val regions = manifest["regions"] as Map<String, Map<String, Any?>>
+        val asia = regions["as"] ?: throw GradleException("Missing 'as' region in game_targets.json")
+        val us = regions["us"] ?: throw GradleException("Missing 'us' region in game_targets.json")
+        val defaultRegion = manifest["default_region"].toString()
+
+        val origSize = (orig["size_bytes"] as Number).toLong()
+        val origSha = orig["sha256"].toString().lowercase()
+        val patchedSize = (patched["size_bytes"] as Number).toLong()
+        val patchedSha = patched["sha256"].toString().lowercase()
+
+        fun q(v: Any?): String =
+            "\"" + v.toString().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+        val outFile = generatedGameTargetsDir.get()
+            .file("dev/localbridge/launcher/game/GeneratedGameTargets.kt")
+            .asFile
+        outFile.parentFile.mkdirs()
+        outFile.writeText(
+            """
+            package dev.localbridge.launcher.game
+
+            // Auto-generated from app/src/main/python/game_targets.json. Do not edit manually.
+            object GeneratedGameTargets {
+                const val DEFAULT_REGION_KEY: String = ${q(defaultRegion)}
+
+                const val LOGIC_ORIGINAL_SIZE_BYTES: Long = ${origSize}L
+                const val LOGIC_ORIGINAL_SHA256: String = ${q(origSha)}
+
+                const val LOGIC_PATCHED_SIZE_BYTES: Long = ${patchedSize}L
+                const val LOGIC_PATCHED_SHA256: String = ${q(patchedSha)}
+
+                const val ASIA_ID: String = ${q(asia["id"])}
+                const val ASIA_REGION_KEY: String = "as"
+                const val ASIA_LABEL: String = ${q(asia["label"])}
+                const val ASIA_PACKAGE_NAME: String = ${q(asia["package_name"])}
+                const val ASIA_BACKUP_DIR_NAME: String = ${q(asia["backup_dir_name"])}
+
+                const val US_ID: String = ${q(us["id"])}
+                const val US_REGION_KEY: String = "us"
+                const val US_LABEL: String = ${q(us["label"])}
+                const val US_PACKAGE_NAME: String = ${q(us["package_name"])}
+                const val US_BACKUP_DIR_NAME: String = ${q(us["backup_dir_name"])}
+            }
+            """.trimIndent() + "\n",
+            Charsets.UTF_8,
+        )
+    }
 }
 
 val verifyOfflinePatchAsset by tasks.registering {
     val patchFileProvider = layout.projectDirectory.file("src/main/assets/patches/logic_offline.unity3d")
+    inputs.file(gameTargetsJsonFile)
     inputs.file(patchFileProvider).optional()
     doLast {
-        val expectedSize = 13_095_904L
-        val expectedSha256 = "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4"
+        @Suppress("UNCHECKED_CAST")
+        val manifest = loadGameTargetsManifest(gameTargetsJsonFile.asFile)
+        @Suppress("UNCHECKED_CAST")
+        val patched = manifest["logic_patched"] as Map<String, Any?>
+        val expectedSize = (patched["size_bytes"] as Number).toLong()
+        val expectedSha256 = patched["sha256"].toString().lowercase()
         val patchFile = patchFileProvider.asFile
         if (!patchFile.isFile) {
             throw GradleException(
@@ -104,7 +186,14 @@ val verifyOfflinePatchAsset by tasks.registering {
     }
 }
 
+tasks.withType<KotlinCompile>().configureEach {
+    dependsOn(generateGameTargets)
+}
+
 tasks.configureEach {
+    if (name == "preBuild") {
+        dependsOn(generateGameTargets)
+    }
     if (name in setOf("mergeDebugAssets", "mergeReleaseAssets", "packageDebug", "packageRelease")) {
         dependsOn(verifyOfflinePatchAsset)
     }

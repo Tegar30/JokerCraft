@@ -13,22 +13,22 @@ enum class GameRegion(
     val backupDirName: String,
 ) {
     ASIA(
-        id = "asia",
-        regionKey = "as",
-        label = "Asia",
-        packageName = "com.vizta.wefly",
-        bundlePath = "/sdcard/Android/data/com.vizta.wefly/files/dragon2019/assets/lua/logic.unity3d",
+        id = GeneratedGameTargets.ASIA_ID,
+        regionKey = GeneratedGameTargets.ASIA_REGION_KEY,
+        label = GeneratedGameTargets.ASIA_LABEL,
+        packageName = GeneratedGameTargets.ASIA_PACKAGE_NAME,
+        bundlePath = "/sdcard/Android/data/${GeneratedGameTargets.ASIA_PACKAGE_NAME}/files/dragon2019/assets/lua/logic.unity3d",
         // Legacy path used by v0.5.1-beta: keep so existing backups remain readable.
-        backupDirName = "game_backup",
+        backupDirName = GeneratedGameTargets.ASIA_BACKUP_DIR_NAME,
     ),
     US(
-        id = "us",
-        regionKey = "us",
-        label = "US",
-        packageName = "com.vizta.weflyam",
-        bundlePath = "/sdcard/Android/data/com.vizta.weflyam/files/dragon2019/assets/lua/logic.unity3d",
+        id = GeneratedGameTargets.US_ID,
+        regionKey = GeneratedGameTargets.US_REGION_KEY,
+        label = GeneratedGameTargets.US_LABEL,
+        packageName = GeneratedGameTargets.US_PACKAGE_NAME,
+        bundlePath = "/sdcard/Android/data/${GeneratedGameTargets.US_PACKAGE_NAME}/files/dragon2019/assets/lua/logic.unity3d",
         // Separate folder so Asia and US backups never overwrite each other.
-        backupDirName = "game_backup/us",
+        backupDirName = GeneratedGameTargets.US_BACKUP_DIR_NAME,
     );
 
     val assetsRootPath: String

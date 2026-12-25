@@ -4,12 +4,10 @@ import java.io.File
 
 object GameBundleConstants {
     const val SHIZUKU_MANAGER_PACKAGE = "moe.shizuku.privileged.api"
-    const val KNOWN_ORIG_SIZE_BYTES = 13_089_888L
-    const val KNOWN_ORIG_SHA256 =
-        "67485e3281dc4727cb28b573488e471c3db18a88324bb89f958195deacec87fb"
-    const val KNOWN_PATCHED_SIZE_BYTES = 13_095_904L
-    const val KNOWN_PATCHED_SHA256 =
-        "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4"
+    const val KNOWN_ORIG_SIZE_BYTES = GeneratedGameTargets.LOGIC_ORIGINAL_SIZE_BYTES
+    const val KNOWN_ORIG_SHA256 = GeneratedGameTargets.LOGIC_ORIGINAL_SHA256
+    const val KNOWN_PATCHED_SIZE_BYTES = GeneratedGameTargets.LOGIC_PATCHED_SIZE_BYTES
+    const val KNOWN_PATCHED_SHA256 = GeneratedGameTargets.LOGIC_PATCHED_SHA256
     const val PATCH_ASSET_PATH = "patches/logic_offline.unity3d"
 }
 
