@@ -85,12 +85,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p app/src/main/assets/patches
-          gh release download patch-assets-1313937131 \
+          gh release download patch-assets-375-1-msdk \
             --repo "${{ github.repository }}" \
             --pattern "logic_offline.unity3d" \
             --dir app/src/main/assets/patches \
             --clobber
-          EXPECTED_SHA="87a54f51611f94fa6fd1c9bf8e7a782e138fdce76352b83c163bd3641e700005"
+          EXPECTED_SHA="ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4"
           ACTUAL_SHA=$(sha256sum app/src/main/assets/patches/logic_offline.unity3d | awk '{print $1}')
           echo "Downloaded logic_offline.unity3d sha256=$ACTUAL_SHA"
           if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
