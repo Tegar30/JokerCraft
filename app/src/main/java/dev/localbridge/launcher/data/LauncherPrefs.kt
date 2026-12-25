@@ -1,6 +1,7 @@
 package dev.localbridge.launcher.data
 
 import android.content.Context
+import dev.localbridge.launcher.game.GameRegion
 import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
@@ -118,6 +119,12 @@ class LauncherPrefs(context: Context) {
         prefs.edit().putString(KEY_ED25519_PUB, key.trim()).apply()
     }
 
+    fun getGameRegion(): GameRegion = GameRegion.fromId(prefs.getString(KEY_GAME_REGION, null))
+
+    fun setGameRegion(region: GameRegion) {
+        prefs.edit().putString(KEY_GAME_REGION, region.id).apply()
+    }
+
     private fun isValidPin(pin: String): Boolean =
         pin.length == 6 && pin.all { it in '0'..'9' }
 
@@ -147,5 +154,6 @@ class LauncherPrefs(context: Context) {
         private const val KEY_PREV_BUNDLE_META = "prev_bundle_meta"
         private const val KEY_MANIFEST_URL = "custom_manifest_url"
         private const val KEY_ED25519_PUB = "ed25519_public_key"
+        private const val KEY_GAME_REGION = "game_region"
     }
 }

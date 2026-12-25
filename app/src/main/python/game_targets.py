@@ -35,9 +35,11 @@ class GameTarget:
     apk_update_addr: Optional[str] = None
     # Per-region wire tag/op confirmation (differs from base sdp_schema.json).
     lobby_wire: Mapping[str, int] = field(default_factory=dict)
-    # Per-region original logic.unity3d backup hash logic.
+    # Per-region original & patched logic.unity3d metadata.
     logic_backup_size: Optional[int] = None
     logic_backup_sha256: Optional[str] = None
+    logic_patched_size: Optional[int] = None
+    logic_patched_sha256: Optional[str] = None
 
     def to_json_dict(self) -> Dict[str, Any]:
         return {
@@ -52,6 +54,8 @@ class GameTarget:
             "lobby_wire": dict(self.lobby_wire),
             "logic_backup_size": self.logic_backup_size,
             "logic_backup_sha256": self.logic_backup_sha256,
+            "logic_patched_size": self.logic_patched_size,
+            "logic_patched_sha256": self.logic_patched_sha256,
         }
 
 
@@ -59,12 +63,15 @@ GAME_TARGETS: Dict[str, GameTarget] = {
     "as": GameTarget(
         region="as",
         package_name="com.vizta.wefly",
-        # Lobby strings not captured for Asia; do not guess. Existing evidence
-        # only: README vCode 1313937131 and the hashes below, which match
-        # KNOWN_ORIG_* in BundleAccessBackend.kt.
-        logic_backup_size=12_671_296,
+        # Lobby strings not captured for Asia; do not guess. Matches 375.1
+        # KNOWN_ORIG_* / KNOWN_PATCHED_* in BundleAccessBackend.kt.
+        logic_backup_size=13_089_888,
         logic_backup_sha256=(
-            "eaf4db81ba59937d815bb2aec21940965eb6218fdb247a176ea2114b4bea5ec7"
+            "67485e3281dc4727cb28b573488e471c3db18a88324bb89f958195deacec87fb"
+        ),
+        logic_patched_size=13_095_904,
+        logic_patched_sha256=(
+            "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4"
         ),
     ),
     "us": GameTarget(
@@ -85,6 +92,10 @@ GAME_TARGETS: Dict[str, GameTarget] = {
         logic_backup_size=13_089_888,
         logic_backup_sha256=(
             "67485e3281dc4727cb28b573488e471c3db18a88324bb89f958195deacec87fb"
+        ),
+        logic_patched_size=13_095_904,
+        logic_patched_sha256=(
+            "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4"
         ),
     ),
 }

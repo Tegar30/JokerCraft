@@ -62,7 +62,7 @@ The GitHub Release tag `patch-assets-1313937131` stores `logic_offline.unity3d`,
 
 ### Publishing a New Launcher Release
 1. Bump `versionName` and `versionCode` in `app/build.gradle.kts` and push to `main`.
-2. Create and push a version tag (for example, `v0.5.2-beta`).
+2. Create and push a version tag (for example, `v0.5.2`).
 3. GitHub Actions will build the signed APK, verify `logic_offline.unity3d` SHA-256, and publish `ACECRAFT-Offline-Launcher-<tag>.apk` + `SHA256SUMS.txt` to **Releases**.
 
 ### Updating for a Newer Game Version (`> vCode 1313937131`)

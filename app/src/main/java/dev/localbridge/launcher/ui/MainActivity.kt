@@ -27,6 +27,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
@@ -34,12 +36,16 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.localbridge.launcher.R
 import dev.localbridge.launcher.bundle.ZipBundleManager
 import dev.localbridge.launcher.crypto.Ed25519Verifier
+import dev.localbridge.launcher.data.ExportDiagnostics
 import dev.localbridge.launcher.data.LauncherPrefs
+import dev.localbridge.launcher.data.LogExporter
 import dev.localbridge.launcher.game.GameBundleActionResult
 import dev.localbridge.launcher.game.GameBundleManager
 import dev.localbridge.launcher.game.GameBundleSnapshot
+import dev.localbridge.launcher.game.GameRegion
 import dev.localbridge.launcher.game.LogicFileStatus
 import dev.localbridge.launcher.game.ShizukuStatus
+import dev.localbridge.launcher.game.TargetFileInfo
 import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.net.PortsStatus
 import dev.localbridge.launcher.service.ServerForegroundService
@@ -81,10 +87,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnImportZip: MaterialButton
     private lateinit var btnBatterySettings: MaterialButton
     private lateinit var btnViewLogs: MaterialButton
+    private lateinit var btnExportLogs: MaterialButton
     private lateinit var tvShizukuStatus: TextView
     private lateinit var tvLogicStatus: TextView
     private lateinit var tvGameBackupInfo: TextView
     private lateinit var btnRequestShizuku: MaterialButton
+    private lateinit var btnRegionAsia: MaterialButton
+    private lateinit var btnRegionUs: MaterialButton
+    private lateinit var tvRegionHint: TextView
+    private lateinit var btnOpenGame: MaterialButton
     private lateinit var btnBackupLogic: MaterialButton
     private lateinit var btnPatchOffline: MaterialButton
     private lateinit var btnRestoreLogic: MaterialButton
@@ -105,13 +116,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pillPortAdmin: LinearLayout
     private lateinit var dotPortAdmin: View
     private lateinit var tvPortAdmin: TextView
+    private lateinit var pillPortCdn: LinearLayout
+    private lateinit var dotPortCdn: View
+    private lateinit var tvPortCdn: TextView
 
     private var isPinVisible = false
     private var isBusy = false
     private var isSetupExpanded = true
     private var hasUserToggledSetup = false
     private var isOtaExpanded = false
-    private var lastPortsStatus = PortsStatus(false, false, false)
+    private var lastPortsStatus = PortsStatus(false, false, false, false)
     private var lastGameSnapshot: GameBundleSnapshot? = null
 
     private val notifPermissionLauncher = registerForActivityResult(
@@ -202,6 +216,7 @@ class MainActivity : AppCompatActivity() {
         bundleManager = ZipBundleManager(this, prefs)
         bundleManager.ensureDirectories()
         gameBundleManager = GameBundleManager(this)
+        gameBundleManager.setRegion(prefs.getGameRegion())
 
         progressBusy = findViewById(R.id.progressBusy)
         statusBanner = findViewById(R.id.statusBanner)
@@ -227,10 +242,15 @@ class MainActivity : AppCompatActivity() {
         btnImportZip = findViewById(R.id.btnImportZip)
         btnBatterySettings = findViewById(R.id.btnBatterySettings)
         btnViewLogs = findViewById(R.id.btnViewLogs)
+        btnExportLogs = findViewById(R.id.btnExportLogs)
         tvShizukuStatus = findViewById(R.id.tvShizukuStatus)
         tvLogicStatus = findViewById(R.id.tvLogicStatus)
         tvGameBackupInfo = findViewById(R.id.tvGameBackupInfo)
         btnRequestShizuku = findViewById(R.id.btnRequestShizuku)
+        btnRegionAsia = findViewById(R.id.btnRegionAsia)
+        btnRegionUs = findViewById(R.id.btnRegionUs)
+        tvRegionHint = findViewById(R.id.tvRegionHint)
+        btnOpenGame = findViewById(R.id.btnOpenGame)
         btnBackupLogic = findViewById(R.id.btnBackupLogic)
         btnPatchOffline = findViewById(R.id.btnPatchOffline)
         btnRestoreLogic = findViewById(R.id.btnRestoreLogic)
@@ -251,6 +271,9 @@ class MainActivity : AppCompatActivity() {
         pillPortAdmin = findViewById(R.id.pillPortAdmin)
         dotPortAdmin = findViewById(R.id.dotPortAdmin)
         tvPortAdmin = findViewById(R.id.tvPortAdmin)
+        pillPortCdn = findViewById(R.id.pillPortCdn)
+        dotPortCdn = findViewById(R.id.dotPortCdn)
+        tvPortCdn = findViewById(R.id.tvPortCdn)
 
         tvVersionBadge.text = resolveVersionLabel()
         prefs.getOrCreateAdminPin()
@@ -293,6 +316,9 @@ class MainActivity : AppCompatActivity() {
         btnViewLogs.setOnClickListener {
             showRecentLogsDialog()
         }
+        btnExportLogs.setOnClickListener {
+            exportAndShareLogs()
+        }
         btnSaveOtaSettings.setOnClickListener {
             saveOtaSettings()
         }
@@ -304,6 +330,16 @@ class MainActivity : AppCompatActivity() {
         btnRequestShizuku.setOnClickListener {
             requestGameAccessPermission()
         }
+        btnRegionAsia.setOnClickListener {
+            selectRegion(GameRegion.ASIA)
+        }
+        btnRegionUs.setOnClickListener {
+            selectRegion(GameRegion.US)
+        }
+        btnOpenGame.setOnClickListener {
+            openGameForActiveRegion()
+        }
+        updateRegionSelection()
         btnBackupLogic.setOnClickListener {
             confirmAndBackupOriginal()
         }
@@ -380,14 +416,24 @@ class MainActivity : AppCompatActivity() {
             btnOpenAdmin.isEnabled = false
             btnImportZip.isEnabled = false
             btnRequestShizuku.isEnabled = false
+            setRegionButtonsEnabled(false)
             btnBackupLogic.isEnabled = false
             btnPatchOffline.isEnabled = false
             btnRestoreLogic.isEnabled = false
         } else {
             btnImportZip.isEnabled = true
+            setRegionButtonsEnabled(true)
+            updateRegionSelection()
             applyPortsStatus(lastPortsStatus)
             lastGameSnapshot?.let { applyGameBundleSnapshot(it) }
         }
+    }
+
+    private fun setRegionButtonsEnabled(enabled: Boolean) {
+        btnRegionAsia.isEnabled = enabled
+        btnRegionAsia.isClickable = enabled
+        btnRegionUs.isEnabled = enabled
+        btnRegionUs.isClickable = enabled
     }
 
     private fun showStatusBanner(
@@ -465,6 +511,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun clearLastStartError() {
+        try {
+            File(bundleManager.userDataDir, ServerForegroundService.LAST_START_ERROR_FILE).delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun readLastStartError(): String? {
+        return try {
+            val file = File(bundleManager.userDataDir, ServerForegroundService.LAST_START_ERROR_FILE)
+            if (!file.isFile) return null
+            file.readText(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun buildFailedPortsList(status: PortsStatus): List<Int> = buildList {
+        if (!status.login3000) add(3000)
+        if (!status.game4000) add(4000)
+        if (!status.admin) add(PortProbe.ADMIN_PORT)
+        if (!status.cdn) add(PortProbe.CDN_PORT)
+    }
+
     private fun startServerWithCheck() {
         if (isBusy) return
         if (!bundleManager.isActiveBundleValid()) {
@@ -476,17 +546,28 @@ class MainActivity : AppCompatActivity() {
         }
         setBusy(true)
         showStatusBanner("Starting offline server…")
-        ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT)
+        clearLastStartError()
+        val adminPin = prefs.getOrCreateAdminPin()
         ioExecutor.execute {
             try {
+                runCatching {
+                    gameBundleManager.syncAllRegionsMgrpMetaBestEffort(bundleManager.userDataDir)
+                }
+                ServerForegroundService.start(this, adminPin, PortProbe.ADMIN_PORT, PortProbe.CDN_PORT)
                 val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
+                val startErr = readLastStartError()
                 mainHandler.post {
                     lastPortsStatus = status
                     setBusy(false)
-                    if (status.allUp) {
+                    if (status.allUp && startErr.isNullOrBlank()) {
                         showStatusBanner("Offline server is running. You can open the game or Account Manager.", status = BannerStatus.SUCCESS)
+                    } else if (!startErr.isNullOrBlank()) {
+                        showStatusBanner(startErr, status = BannerStatus.ERROR)
                     } else {
-                        showStatusBanner("Server took longer than expected to start. Check View Logs for details.", status = BannerStatus.ERROR)
+                        showStatusBanner(
+                            ServerForegroundService.formatPortUnavailableMessage(buildFailedPortsList(status)),
+                            status = BannerStatus.ERROR,
+                        )
                     }
                 }
             } catch (t: Throwable) {
@@ -510,7 +591,7 @@ class MainActivity : AppCompatActivity() {
                 mainHandler.post {
                     lastPortsStatus = status
                     setBusy(false)
-                    if (!status.login3000 && !status.game4000 && !status.admin) {
+                    if (!status.login3000 && !status.game4000 && !status.admin && !status.cdn) {
                         showStatusBanner("Offline server stopped.")
                     } else {
                         showStatusBanner("Stop requested; some services are still shutting down.")
@@ -544,9 +625,11 @@ class MainActivity : AppCompatActivity() {
                     showStatusBanner("Server package installed. Starting server…")
                 }
 
-                ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT)
+                clearLastStartError()
+                ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT, PortProbe.CDN_PORT)
                 val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
-                if (status.allUp) {
+                val startErr = readLastStartError()
+                if (status.allUp && startErr.isNullOrBlank()) {
                     mainHandler.post {
                         lastPortsStatus = status
                         setBusy(false)
@@ -559,11 +642,14 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 } else {
+                    val failureDetail = startErr
+                        ?: ServerForegroundService.formatPortUnavailableMessage(buildFailedPortsList(status))
                     ServerForegroundService.stop(this)
                     waitUntilPortsDown(4000L)
                     val rolledBack = bundleManager.rollbackToPrevious()
                     if (rolledBack) {
-                        ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT)
+                        clearLastStartError()
+                        ServerForegroundService.start(this, prefs.getOrCreateAdminPin(), PortProbe.ADMIN_PORT, PortProbe.CDN_PORT)
                         PortProbe.waitForAllPorts(timeoutMs = 10_000L)
                     }
                     val postStatus = PortProbe.checkAll()
@@ -573,9 +659,9 @@ class MainActivity : AppCompatActivity() {
                         setBusy(false)
                         showStatusBanner(
                             if (rolledBack) {
-                                "Server failed to start after import, so it was restored to the previous working package."
+                                "Server failed to start after import ($failureDetail), so it was restored to the previous working package."
                             } else {
-                                "Server failed to start after import. Check View Logs for details."
+                                "Server failed to start after import: $failureDetail"
                             },
                             status = BannerStatus.ERROR,
                         )
@@ -594,7 +680,7 @@ class MainActivity : AppCompatActivity() {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             val s = PortProbe.checkAll()
-            if (!s.login3000 && !s.game4000 && !s.admin) return
+            if (!s.login3000 && !s.game4000 && !s.admin && !s.cdn) return
             Thread.sleep(200L)
         }
     }
@@ -613,13 +699,16 @@ class MainActivity : AppCompatActivity() {
         val p3 = if (status.login3000) "ON" else "OFF"
         val p4 = if (status.game4000) "ON" else "OFF"
         val pAdmin = if (status.admin) "ON" else "OFF"
-        tvPortsStatus.text = "Ports: 3000: $p3 | 4000: $p4 | ${PortProbe.ADMIN_PORT}: $pAdmin"
+        val pCdn = if (status.cdn) "ON" else "OFF"
+        tvPortsStatus.text =
+            "Ports: 3000: $p3 | 4000: $p4 | ${PortProbe.ADMIN_PORT}: $pAdmin | ${PortProbe.CDN_PORT}: $pCdn"
 
         updatePortPill(pillPort3000, dotPort3000, tvPort3000, getString(R.string.port_login), status.login3000)
         updatePortPill(pillPort4000, dotPort4000, tvPort4000, getString(R.string.port_game), status.game4000)
         updatePortPill(pillPortAdmin, dotPortAdmin, tvPortAdmin, getString(R.string.port_admin), status.admin)
+        updatePortPill(pillPortCdn, dotPortCdn, tvPortCdn, "CDN ${PortProbe.CDN_PORT}", status.cdn)
 
-        val anyPortUp = status.login3000 || status.game4000 || status.admin
+        val anyPortUp = status.login3000 || status.game4000 || status.admin || status.cdn
         if (status.allUp) {
             tvServerStatus.text = getString(R.string.status_running)
             tvServerStatus.setBackgroundResource(R.drawable.bg_pill_green)
@@ -792,6 +881,65 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun exportAndShareLogs() {
+        if (isBusy) return
+        setBusy(true)
+        showStatusBanner("Preparing sanitized log archive…")
+        ioExecutor.execute {
+            try {
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getPackageInfo(
+                        packageName,
+                        PackageManager.PackageInfoFlags.of(0),
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageInfo(packageName, 0)
+                }
+                val diagnostics = ExportDiagnostics(
+                    versionName = pkgInfo.versionName ?: "unknown",
+                    versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo),
+                    androidSdkInt = Build.VERSION.SDK_INT,
+                    selectedRegionLabel = gameBundleManager.activeRegion.label,
+                    portsStatus = PortProbe.checkAll(),
+                    adminPort = PortProbe.ADMIN_PORT,
+                    cdnPort = PortProbe.CDN_PORT,
+                    serverCodeExists = File(bundleManager.activeDir, "offline_server.py").isFile,
+                )
+                val extraSecrets = listOfNotNull(prefs.readAdminPinFromFileOnly())
+                val zipFile = LogExporter.exportLogsZip(
+                    userDataDir = bundleManager.userDataDir,
+                    cacheDir = cacheDir,
+                    diagnostics = diagnostics,
+                    extraSecrets = extraSecrets,
+                )
+                val uri = FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    zipFile,
+                )
+                mainHandler.post {
+                    setBusy(false)
+                    showStatusBanner("Sanitized logs ready: ${zipFile.name}", status = BannerStatus.SUCCESS)
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/zip"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, zipFile.name)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(
+                        Intent.createChooser(shareIntent, getString(R.string.export_logs_chooser_title)),
+                    )
+                }
+            } catch (t: Throwable) {
+                mainHandler.post {
+                    setBusy(false)
+                    showStatusBanner("Export logs failed: ${t.message}", status = BannerStatus.ERROR)
+                }
+            }
+        }
+    }
+
     private fun tailLines(file: File, maxLines: Int): String {
         return try {
             val lines = file.readLines(Charsets.UTF_8)
@@ -900,33 +1048,123 @@ class MainActivity : AppCompatActivity() {
         if (isBusy) return
         setBusy(true)
         showStatusBanner(progressText)
-        ioExecutor.execute {
-            val result = try {
-                action()
-            } catch (t: Throwable) {
-                GameBundleActionResult(
-                    ok = false,
-                    message = "Failed: ${t.message}",
-                    snapshot = gameBundleManager.getSnapshot(),
-                )
+        try {
+            ioExecutor.execute {
+                var result: GameBundleActionResult? = null
+                try {
+                    result = try {
+                        action()
+                    } catch (t: Throwable) {
+                        GameBundleActionResult(
+                            ok = false,
+                            message = "Failed: ${t.message}",
+                            snapshot = safeGameSnapshot(),
+                        )
+                    }
+                } finally {
+                    val finalResult = result ?: GameBundleActionResult(
+                        ok = false,
+                        message = "Action cancelled.",
+                        snapshot = safeGameSnapshot(),
+                    )
+                    mainHandler.post {
+                        lastGameSnapshot = finalResult.snapshot
+                        setBusy(false)
+                        setRegionButtonsEnabled(true)
+                        showStatusBanner(
+                            finalResult.message,
+                            status = if (finalResult.ok) BannerStatus.SUCCESS else BannerStatus.ERROR,
+                        )
+                    }
+                }
             }
-            mainHandler.post {
-                lastGameSnapshot = result.snapshot
-                setBusy(false)
-                showStatusBanner(
-                    result.message,
-                    status = if (result.ok) BannerStatus.SUCCESS else BannerStatus.ERROR,
-                )
-            }
+        } catch (t: Throwable) {
+            setBusy(false)
+            setRegionButtonsEnabled(true)
+            showStatusBanner("Failed to start action: ${t.message}", status = BannerStatus.ERROR)
+        }
+    }
+
+    private fun safeGameSnapshot(): GameBundleSnapshot {
+        return try {
+            gameBundleManager.getSnapshot()
+        } catch (_: Throwable) {
+            lastGameSnapshot ?: GameBundleSnapshot(
+                shizukuStatus = ShizukuStatus.NOT_RUNNING,
+                logicStatus = LogicFileStatus.UNREADABLE,
+                targetFileInfo = TargetFileInfo(false, -1L, "", "Status unavailable."),
+                backupMetadata = null,
+                backupFileExists = false,
+                installedGameVersionCode = null,
+                installedGameVersionName = null,
+            )
         }
     }
 
     private fun refreshGameBundleStatusAsync() {
+        if (isBusy) return
+        val region = gameBundleManager.activeRegion
         ioExecutor.execute {
             val snap = gameBundleManager.getSnapshot()
             mainHandler.post {
+                if (gameBundleManager.activeRegion != region) return@post
                 applyGameBundleSnapshot(snap)
             }
+        }
+    }
+
+    private fun selectRegion(region: GameRegion) {
+        if (isBusy) return
+        if (gameBundleManager.activeRegion == region) return
+        prefs.setGameRegion(region)
+        gameBundleManager.setRegion(region)
+        lastGameSnapshot = null
+        updateRegionSelection()
+        btnOpenGame.text = getString(R.string.btn_open_game) + " (" + region.label + ")"
+        tvRegionHint.text = "Checking ${region.label} (${region.packageName})…"
+        showStatusBanner("Region switched to ${region.label} (${region.packageName}).")
+        refreshGameBundleStatusAsync()
+    }
+
+    private fun updateRegionSelection() {
+        val active = gameBundleManager.activeRegion
+        styleRegionButton(btnRegionAsia, selected = active == GameRegion.ASIA)
+        styleRegionButton(btnRegionUs, selected = active == GameRegion.US)
+        btnOpenGame.text = getString(R.string.btn_open_game) + " (" + active.label + ")"
+    }
+
+    private fun styleRegionButton(btn: MaterialButton, selected: Boolean) {
+        btn.alpha = 1.0f
+        btn.backgroundTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, if (selected) R.color.accent_primary else R.color.bg_surface_alt),
+        )
+        btn.strokeColor = ColorStateList.valueOf(
+            ContextCompat.getColor(this, if (selected) R.color.accent_primary else R.color.border_subtle),
+        )
+        btn.strokeWidth = resources.displayMetrics.density.toInt().coerceAtLeast(1)
+        btn.setTextColor(
+            ContextCompat.getColor(this, if (selected) R.color.text_primary else R.color.text_secondary),
+        )
+    }
+
+    private fun openGameForActiveRegion() {
+        if (isBusy) return
+        val region = gameBundleManager.activeRegion
+        val launchIntent = packageManager.getLaunchIntentForPackage(region.packageName)
+        if (launchIntent == null) {
+            showStatusBanner(
+                "Game for ${region.label} (${region.packageName}) is not installed on this device.",
+                status = BannerStatus.ERROR,
+            )
+            return
+        }
+        try {
+            startActivity(launchIntent)
+        } catch (t: Throwable) {
+            showStatusBanner(
+                "Failed to open ${region.label} game: ${t.message}",
+                status = BannerStatus.ERROR,
+            )
         }
     }
 
@@ -998,6 +1236,22 @@ class MainActivity : AppCompatActivity() {
 
         val hidePermBtn = snap.shizukuStatus == ShizukuStatus.READY ||
             snap.shizukuStatus == ShizukuStatus.LEGACY_READY
+
+        val activeRegion = gameBundleManager.activeRegion
+        val gameInstalled = snap.installedGameVersionCode != null
+        if (gameInstalled) {
+            val verName = snap.installedGameVersionName
+            tvRegionHint.text = if (!verName.isNullOrBlank()) {
+                "Game installed: ${activeRegion.label} (${activeRegion.packageName}) v$verName"
+            } else {
+                "Game installed: ${activeRegion.label} (${activeRegion.packageName})"
+            }
+            tvRegionHint.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
+        } else {
+            tvRegionHint.text =
+                "Game for ${activeRegion.label} (${activeRegion.packageName}) is not installed on this device."
+            tvRegionHint.setTextColor(ContextCompat.getColor(this, R.color.accent_yellow))
+        }
         btnRequestShizuku.visibility = if (hidePermBtn) View.GONE else View.VISIBLE
         btnRequestShizuku.text = getString(
             if (gameBundleManager.isShizukuMode()) R.string.btn_grant_shizuku else R.string.btn_grant_storage,

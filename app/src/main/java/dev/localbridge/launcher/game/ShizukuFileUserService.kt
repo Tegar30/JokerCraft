@@ -1,6 +1,7 @@
 package dev.localbridge.launcher.game
 
 import android.content.Context
+import android.os.Build
 import androidx.annotation.Keep
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -9,6 +10,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 @Keep
@@ -21,18 +23,22 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
 
     private val writeLock = Any()
     private var writeOut: BufferedOutputStream? = null
+    private var writeTargetPath: String? = null
 
-    override fun targetExists(): Boolean {
-        return File(TARGET_PATH).isFile
+    override fun targetExists(path: String?): Boolean {
+        if (path.isNullOrBlank()) return false
+        return File(path).isFile
     }
 
-    override fun getTargetSize(): Long {
-        val file = File(TARGET_PATH)
+    override fun getTargetSize(path: String?): Long {
+        if (path.isNullOrBlank()) return -1L
+        val file = File(path)
         return if (file.isFile) file.length() else -1L
     }
 
-    override fun getTargetSha256(): String {
-        val file = File(TARGET_PATH)
+    override fun getTargetSha256(path: String?): String {
+        if (path.isNullOrBlank()) return ""
+        val file = File(path)
         if (!file.isFile) return ""
         return try {
             val md = MessageDigest.getInstance("SHA-256")
@@ -50,8 +56,9 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
         }
     }
 
-    override fun readTargetChunk(offset: Long, length: Int): ByteArray? {
-        val file = File(TARGET_PATH)
+    override fun readTargetChunk(path: String?, offset: Long, length: Int): ByteArray? {
+        if (path.isNullOrBlank()) return null
+        val file = File(path)
         if (!file.isFile || offset < 0L) return null
         val totalLen = file.length()
         if (offset >= totalLen) return ByteArray(0)
@@ -69,16 +76,18 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
         }
     }
 
-    override fun beginWriteTarget(): Boolean {
+    override fun beginWriteTarget(path: String?): Boolean {
+        if (path.isNullOrBlank()) return false
         synchronized(writeLock) {
             closeWriteStreamQuietly()
             return try {
-                val tmp = File(TARGET_TMP_PATH)
+                val tmp = File("$path.tmp")
                 tmp.parentFile?.mkdirs()
                 if (tmp.exists()) {
                     tmp.delete()
                 }
                 writeOut = BufferedOutputStream(FileOutputStream(tmp, false), 64 * 1024)
+                writeTargetPath = path
                 true
             } catch (_: Throwable) {
                 closeWriteStreamQuietly()
@@ -104,6 +113,11 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
     override fun commitWriteTarget(): Boolean {
         synchronized(writeLock) {
             val out = writeOut ?: return false
+            val path = writeTargetPath
+            if (path.isNullOrBlank()) {
+                closeWriteStreamQuietly()
+                return false
+            }
             try {
                 out.flush()
             } catch (_: Throwable) {
@@ -112,8 +126,8 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
             }
             closeWriteStreamQuietly()
 
-            val tmp = File(TARGET_TMP_PATH)
-            val target = File(TARGET_PATH)
+            val tmp = File("$path.tmp")
+            val target = File(path)
             if (!tmp.isFile) return false
             target.parentFile?.mkdirs()
 
@@ -141,21 +155,52 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
 
     override fun abortWriteTarget() {
         synchronized(writeLock) {
+            val path = writeTargetPath
             closeWriteStreamQuietly()
             try {
-                File(TARGET_TMP_PATH).delete()
+                if (!path.isNullOrBlank()) File("$path.tmp").delete()
             } catch (_: Throwable) {
             }
         }
     }
 
-    override fun forceStopGame(): Int {
+    override fun forceStopGame(packageName: String?): Int {
+        if (packageName.isNullOrBlank()) return -1
         return try {
-            val proc = ProcessBuilder("am", "force-stop", GAME_PACKAGE)
+            val proc = ProcessBuilder("am", "force-stop", packageName)
                 .redirectErrorStream(true)
                 .start()
+            val finished = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (!proc.waitFor(FORCE_STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    proc.destroyForcibly()
+                    return -1
+                }
+                true
+            } else {
+                val deadlineMs = System.currentTimeMillis() + FORCE_STOP_TIMEOUT_SECONDS * 1000L
+                var done = false
+                while (System.currentTimeMillis() < deadlineMs) {
+                    try {
+                        proc.exitValue()
+                        done = true
+                        break
+                    } catch (_: IllegalThreadStateException) {
+                        Thread.sleep(FORCE_STOP_POLL_MS)
+                    }
+                }
+                if (!done) {
+                    try {
+                        proc.exitValue()
+                        done = true
+                    } catch (_: IllegalThreadStateException) {
+                        proc.destroy()
+                    }
+                }
+                done
+            }
+            if (!finished) return -1
             proc.inputStream.bufferedReader().use { it.readText() }
-            proc.waitFor()
+            proc.exitValue()
         } catch (_: Throwable) {
             -1
         }
@@ -174,14 +219,13 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
         } catch (_: Throwable) {
         } finally {
             writeOut = null
+            writeTargetPath = null
         }
     }
 
     companion object {
-        private const val GAME_PACKAGE = "com.vizta.wefly"
-        private const val TARGET_PATH =
-            "/sdcard/Android/data/com.vizta.wefly/files/dragon2019/assets/lua/logic.unity3d"
-        private const val TARGET_TMP_PATH = "$TARGET_PATH.tmp"
         private const val MAX_CHUNK_BYTES = 256 * 1024
+        private const val FORCE_STOP_TIMEOUT_SECONDS = 5L
+        private const val FORCE_STOP_POLL_MS = 50L
     }
 }

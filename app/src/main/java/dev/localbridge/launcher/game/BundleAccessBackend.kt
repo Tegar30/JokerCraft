@@ -3,16 +3,13 @@ package dev.localbridge.launcher.game
 import java.io.File
 
 object GameBundleConstants {
-    const val GAME_PACKAGE_NAME = "com.vizta.wefly"
     const val SHIZUKU_MANAGER_PACKAGE = "moe.shizuku.privileged.api"
-    const val TARGET_BUNDLE_PATH =
-        "/sdcard/Android/data/com.vizta.wefly/files/dragon2019/assets/lua/logic.unity3d"
-    const val KNOWN_ORIG_SIZE_BYTES = 12_671_296L
+    const val KNOWN_ORIG_SIZE_BYTES = 13_089_888L
     const val KNOWN_ORIG_SHA256 =
-        "eaf4db81ba59937d815bb2aec21940965eb6218fdb247a176ea2114b4bea5ec7"
-    const val KNOWN_PATCHED_SIZE_BYTES = 12_672_328L
+        "67485e3281dc4727cb28b573488e471c3db18a88324bb89f958195deacec87fb"
+    const val KNOWN_PATCHED_SIZE_BYTES = 13_095_904L
     const val KNOWN_PATCHED_SHA256 =
-        "87a54f51611f94fa6fd1c9bf8e7a782e138fdce76352b83c163bd3641e700005"
+        "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4"
     const val PATCH_ASSET_PATH = "patches/logic_offline.unity3d"
 }
 
@@ -40,10 +37,11 @@ data class BackendOpResult(
 interface BundleAccessBackend {
     fun checkStatus(): ShizukuStatus
     fun requestPermission(requestCode: Int)
-    fun inspectTargetFile(): TargetFileInfo
-    fun forceStopGame(): BackendOpResult
-    fun backupOriginalTo(destFile: File): BackendOpResult
-    fun writePatchedFrom(sourceFile: File): BackendOpResult
-    fun restoreOriginalFrom(backupFile: File): BackendOpResult
+    fun inspectTargetFile(region: GameRegion): TargetFileInfo
+    fun forceStopGame(region: GameRegion): BackendOpResult
+    fun backupOriginalTo(region: GameRegion, destFile: File): BackendOpResult
+    fun writePatchedFrom(region: GameRegion, sourceFile: File): BackendOpResult
+    fun restoreOriginalFrom(region: GameRegion, backupFile: File): BackendOpResult
+    fun syncMgrpMeta(region: GameRegion, dataDir: File): MgrpMetaSyncResult
     fun release()
 }

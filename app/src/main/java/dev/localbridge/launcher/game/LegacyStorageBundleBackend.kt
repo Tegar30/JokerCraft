@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.RandomAccessFile
 import java.security.MessageDigest
 
 class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
@@ -34,7 +35,7 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
         // Handled by MainActivity ActivityResultContracts.RequestMultiplePermissions on API 24-29.
     }
 
-    override fun inspectTargetFile(): TargetFileInfo {
+    override fun inspectTargetFile(region: GameRegion): TargetFileInfo {
         if (checkStatus() != ShizukuStatus.LEGACY_READY) {
             return TargetFileInfo(
                 exists = false,
@@ -43,7 +44,7 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
                 error = "Storage permission (API 24-29) not granted.",
             )
         }
-        val file = File(GameBundleConstants.TARGET_BUNDLE_PATH)
+        val file = File(region.bundlePath)
         if (!file.isFile) {
             return TargetFileInfo(exists = false, sizeBytes = 0L, sha256 = "")
         }
@@ -63,18 +64,18 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
         }
     }
 
-    override fun forceStopGame(): BackendOpResult {
+    override fun forceStopGame(region: GameRegion): BackendOpResult {
         return try {
             val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            am?.killBackgroundProcesses(GameBundleConstants.GAME_PACKAGE_NAME)
+            am?.killBackgroundProcesses(region.packageName)
             BackendOpResult(true, "Game background processes stopped (API <= 29).")
         } catch (t: Throwable) {
             BackendOpResult(false, "Failed to stop game background processes: ${t.message}")
         }
     }
 
-    override fun backupOriginalTo(destFile: File): BackendOpResult {
-        val src = File(GameBundleConstants.TARGET_BUNDLE_PATH)
+    override fun backupOriginalTo(region: GameRegion, destFile: File): BackendOpResult {
+        val src = File(region.bundlePath)
         if (!src.isFile) {
             return BackendOpResult(false, "logic.unity3d not found.")
         }
@@ -95,24 +96,58 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
         }
     }
 
-    override fun writePatchedFrom(sourceFile: File): BackendOpResult {
-        return copyToTarget(sourceFile, "writing patch file")
+    override fun writePatchedFrom(region: GameRegion, sourceFile: File): BackendOpResult {
+        return copyToTarget(region, sourceFile, "writing patch file")
     }
 
-    override fun restoreOriginalFrom(backupFile: File): BackendOpResult {
-        return copyToTarget(backupFile, "restoring original backup")
+    override fun restoreOriginalFrom(region: GameRegion, backupFile: File): BackendOpResult {
+        return copyToTarget(region, backupFile, "restoring original backup")
+    }
+
+    override fun syncMgrpMeta(region: GameRegion, dataDir: File): MgrpMetaSyncResult {
+        if (checkStatus() != ShizukuStatus.LEGACY_READY) {
+            return MgrpMetaSyncResult(
+                status = MgrpMetaSyncStatus.FAILED,
+                message = "Storage permission (API 24-29) not granted.",
+            )
+        }
+        val srcFile = File(region.mgrpMetaPath)
+        val destFile = File(dataDir, region.mgrpCacheRelativePath())
+        val reader = object : MgrpSourceReader {
+            override fun exists(): Boolean = srcFile.isFile
+            override fun size(): Long = if (srcFile.isFile) srcFile.length() else -1L
+            override fun sha256(): String =
+                if (srcFile.isFile) runCatching { MgrpMetaSyncer.computeSha256(srcFile) }.getOrDefault("") else ""
+            override fun readChunk(offset: Long, length: Int): ByteArray? {
+                if (!srcFile.isFile || offset < 0L) return null
+                val totalLen = srcFile.length()
+                if (offset >= totalLen) return ByteArray(0)
+                val toRead = minOf(length.toLong(), totalLen - offset).toInt()
+                return try {
+                    RandomAccessFile(srcFile, "r").use { raf ->
+                        raf.seek(offset)
+                        val out = ByteArray(toRead)
+                        raf.readFully(out)
+                        out
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+        return MgrpMetaSyncer.sync(region.label, reader, destFile)
     }
 
     override fun release() {
         // No remote service to unbind.
     }
 
-    private fun copyToTarget(sourceFile: File, label: String): BackendOpResult {
+    private fun copyToTarget(region: GameRegion, sourceFile: File, label: String): BackendOpResult {
         if (!sourceFile.isFile || sourceFile.length() <= 0L) {
             return BackendOpResult(false, "Invalid source file.")
         }
         return try {
-            val target = File(GameBundleConstants.TARGET_BUNDLE_PATH)
+            val target = File(region.bundlePath)
             target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, "${target.name}.tmp")
             sourceFile.copyTo(tmp, overwrite = true)

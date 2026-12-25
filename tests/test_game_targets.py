@@ -35,14 +35,24 @@ class GameTargetTests(unittest.TestCase):
             us.logic_backup_sha256,
             "67485e3281dc4727cb28b573488e471c3db18a88324bb89f958195deacec87fb",
         )
+        self.assertEqual(us.logic_patched_size, 13_095_904)
+        self.assertEqual(
+            us.logic_patched_sha256,
+            "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4",
+        )
 
     def test_asia_profile(self) -> None:
         as_ = game_targets.get_target("as")
         self.assertEqual(as_.package_name, "com.vizta.wefly")
-        self.assertEqual(as_.logic_backup_size, 12_671_296)
+        self.assertEqual(as_.logic_backup_size, 13_089_888)
         self.assertEqual(
             as_.logic_backup_sha256,
-            "eaf4db81ba59937d815bb2aec21940965eb6218fdb247a176ea2114b4bea5ec7",
+            "67485e3281dc4727cb28b573488e471c3db18a88324bb89f958195deacec87fb",
+        )
+        self.assertEqual(as_.logic_patched_size, 13_095_904)
+        self.assertEqual(
+            as_.logic_patched_sha256,
+            "ba9f4c1530bd109ae1394717b77cf9a1142a5c2085fec4af8bea48a4fb997eb4",
         )
 
 

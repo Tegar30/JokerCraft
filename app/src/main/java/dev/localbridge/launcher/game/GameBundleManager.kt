@@ -43,9 +43,14 @@ data class GameBundleActionResult(
 class GameBundleManager(context: Context) {
 
     private val appContext = context.applicationContext
-    private val backupDir = File(appContext.filesDir, "game_backup")
-    private val backupFile = File(backupDir, "logic_orig.unity3d")
-    private val metaFile = File(backupDir, "backup_meta.json")
+
+    @Volatile
+    var activeRegion: GameRegion = GameRegion.DEFAULT
+        private set
+
+    private val backupDir: File get() = File(appContext.filesDir, activeRegion.backupDirName)
+    private val backupFile: File get() = File(backupDir, "logic_orig.unity3d")
+    private val metaFile: File get() = File(backupDir, "backup_meta.json")
 
     private val backend: BundleAccessBackend =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -54,7 +59,50 @@ class GameBundleManager(context: Context) {
             LegacyStorageBundleBackend(appContext)
         }
 
+    fun setRegion(region: GameRegion) {
+        activeRegion = region
+    }
+
+    fun targetBundlePath(): String = activeRegion.bundlePath
+
+    fun backupFilePath(region: GameRegion = activeRegion): File =
+        File(appContext.filesDir, region.backupRelativePath())
+
     fun isShizukuMode(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+    fun syncMgrpMeta(
+        region: GameRegion = activeRegion,
+        dataDir: File = File(appContext.filesDir, "user_data"),
+    ): MgrpMetaSyncResult {
+        val status = backend.checkStatus()
+        if (!isBackendReady(status)) {
+            return MgrpMetaSyncResult(
+                status = MgrpMetaSyncStatus.FAILED,
+                message = "Game file access is not ready ($status).",
+            )
+        }
+        return backend.syncMgrpMeta(region, dataDir)
+    }
+
+    fun syncAllRegionsMgrpMetaBestEffort(
+        dataDir: File = File(appContext.filesDir, "user_data"),
+    ): Map<GameRegion, MgrpMetaSyncResult> {
+        val status = backend.checkStatus()
+        if (!isBackendReady(status)) return emptyMap()
+        val results = LinkedHashMap<GameRegion, MgrpMetaSyncResult>()
+        for (region in GameRegion.entries) {
+            val res = try {
+                backend.syncMgrpMeta(region, dataDir)
+            } catch (t: Throwable) {
+                MgrpMetaSyncResult(
+                    status = MgrpMetaSyncStatus.FAILED,
+                    message = "MGRP sync error for ${region.label}: ${t.message}",
+                )
+            }
+            results[region] = res
+        }
+        return results
+    }
 
     fun checkBackendStatus(): ShizukuStatus = backend.checkStatus()
 
@@ -81,7 +129,7 @@ class GameBundleManager(context: Context) {
             )
         }
 
-        val info = backend.inspectTargetFile()
+        val info = backend.inspectTargetFile(activeRegion)
         val logicStatus = classifyLogicFile(info, meta)
         return GameBundleSnapshot(
             shizukuStatus = status,
@@ -104,7 +152,7 @@ class GameBundleManager(context: Context) {
             )
         }
 
-        val stopRes = backend.forceStopGame()
+        val stopRes = backend.forceStopGame(activeRegion)
         if (!stopRes.ok) {
             return GameBundleActionResult(
                 ok = false,
@@ -113,7 +161,7 @@ class GameBundleManager(context: Context) {
             )
         }
 
-        val targetInfo = backend.inspectTargetFile()
+        val targetInfo = backend.inspectTargetFile(activeRegion)
         if (targetInfo.error.isNotBlank()) {
             return GameBundleActionResult(
                 ok = false,
@@ -166,7 +214,7 @@ class GameBundleManager(context: Context) {
         val tmpCopy = File(backupDir, "logic_orig.unity3d.download")
         if (tmpCopy.exists()) tmpCopy.delete()
 
-        val copyRes = backend.backupOriginalTo(tmpCopy)
+        val copyRes = backend.backupOriginalTo(activeRegion, tmpCopy)
         if (!copyRes.ok) {
             tmpCopy.delete()
             return GameBundleActionResult(
@@ -250,7 +298,7 @@ class GameBundleManager(context: Context) {
                 )
             }
 
-            val stopRes = backend.forceStopGame()
+            val stopRes = backend.forceStopGame(activeRegion)
             if (!stopRes.ok) {
                 return GameBundleActionResult(
                     ok = false,
@@ -263,7 +311,7 @@ class GameBundleManager(context: Context) {
             val patchedSize = patchedFile.length()
             val patchedSha = LocalBundlePatcher.computeSha256(patchedFile)
 
-            val writeRes = backend.writePatchedFrom(patchedFile)
+            val writeRes = backend.writePatchedFrom(activeRegion, patchedFile)
             if (!writeRes.ok) {
                 return GameBundleActionResult(
                     ok = false,
@@ -272,7 +320,7 @@ class GameBundleManager(context: Context) {
                 )
             }
 
-            val verifyInfo = backend.inspectTargetFile()
+            val verifyInfo = backend.inspectTargetFile(activeRegion)
             if (!verifyInfo.exists ||
                 verifyInfo.sizeBytes != GameBundleConstants.KNOWN_PATCHED_SIZE_BYTES ||
                 !verifyInfo.sha256.equals(GameBundleConstants.KNOWN_PATCHED_SHA256, ignoreCase = true)
@@ -285,9 +333,23 @@ class GameBundleManager(context: Context) {
             }
 
             writeBackupMetadata(meta.copy(lastPatchedSha256 = patchedSha))
+            val syncRes = runCatching { syncMgrpMeta(activeRegion) }.getOrElse { t ->
+                MgrpMetaSyncResult(
+                    status = MgrpMetaSyncStatus.FAILED,
+                    message = t.message ?: "unknown error",
+                )
+            }
+            val syncNote = when (syncRes.status) {
+                MgrpMetaSyncStatus.COPIED, MgrpMetaSyncStatus.UP_TO_DATE ->
+                    " MGRP cache ready (${activeRegion.label})."
+                MgrpMetaSyncStatus.SOURCE_MISSING ->
+                    " Note: MGRP cache (addres.meta) for ${activeRegion.label} was not found yet—open the official game online once to create it before playing in Airplane Mode."
+                MgrpMetaSyncStatus.FAILED ->
+                    " Warning: MGRP cache sync failed (${syncRes.message})."
+            }
             GameBundleActionResult(
                 ok = true,
-                message = "Offline patch applied (${patchedSize} bytes).",
+                message = "Offline patch applied (${patchedSize} bytes).$syncNote",
                 snapshot = getSnapshot(),
             )
         } finally {
@@ -325,7 +387,7 @@ class GameBundleManager(context: Context) {
             )
         }
 
-        val stopRes = backend.forceStopGame()
+        val stopRes = backend.forceStopGame(activeRegion)
         if (!stopRes.ok) {
             return GameBundleActionResult(
                 ok = false,
@@ -343,7 +405,7 @@ class GameBundleManager(context: Context) {
             )
         }
 
-        val writeRes = backend.restoreOriginalFrom(backupFile)
+        val writeRes = backend.restoreOriginalFrom(activeRegion, backupFile)
         if (!writeRes.ok) {
             return GameBundleActionResult(
                 ok = false,
@@ -352,7 +414,7 @@ class GameBundleManager(context: Context) {
             )
         }
 
-        val verifyInfo = backend.inspectTargetFile()
+        val verifyInfo = backend.inspectTargetFile(activeRegion)
         if (!verifyInfo.exists || verifyInfo.sizeBytes != meta.sizeBytes ||
             !verifyInfo.sha256.equals(meta.sha256, ignoreCase = true)
         ) {
@@ -401,11 +463,11 @@ class GameBundleManager(context: Context) {
             val pm = appContext.packageManager
             val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageInfo(
-                    GameBundleConstants.GAME_PACKAGE_NAME,
+                    activeRegion.packageName,
                     PackageManager.PackageInfoFlags.of(0),
                 )
             } else {
-                pm.getPackageInfo(GameBundleConstants.GAME_PACKAGE_NAME, 0)
+                pm.getPackageInfo(activeRegion.packageName, 0)
             }
             val code = PackageInfoCompat.getLongVersionCode(pkgInfo)
             Pair(code, pkgInfo.versionName)

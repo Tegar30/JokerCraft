@@ -45,10 +45,11 @@ class ServerForegroundService : Service() {
             ACTION_START, null -> {
                 val intentPin = intent?.getStringExtra(EXTRA_ADMIN_PIN)
                 val intentAdminPort = intent?.getIntExtra(EXTRA_ADMIN_PORT, -1)?.takeIf { it in 1..65535 }
+                val intentCdnPort = intent?.getIntExtra(EXTRA_CDN_PORT, -1)?.takeIf { it in 1..65535 }
                 startAsForeground()
                 acquireWakeLock()
                 executor.execute {
-                    bootPythonServer(intentPin, intentAdminPort)
+                    bootPythonServer(intentPin, intentAdminPort, intentCdnPort)
                 }
                 return START_NOT_STICKY
             }
@@ -139,14 +140,23 @@ class ServerForegroundService : Service() {
         }
     }
 
-    private fun bootPythonServer(intentPin: String? = null, intentAdminPort: Int? = null) {
+    private fun bootPythonServer(
+        intentPin: String? = null,
+        intentAdminPort: Int? = null,
+        intentCdnPort: Int? = null,
+    ) {
         if (isStopping) return
         val codeDir = File(filesDir, "server_code/active")
         val dataDir = File(filesDir, "user_data")
         dataDir.mkdirs()
+        clearLastStartError(dataDir)
+        val resolvedAdminPort = intentAdminPort ?: PortProbe.ADMIN_PORT
+        val resolvedCdnPort = intentCdnPort ?: PortProbe.CDN_PORT
 
         if (!File(codeDir, "offline_server.py").isFile) {
-            appendServiceLog(dataDir, "ERROR: offline_server.py not found in ${codeDir.absolutePath}")
+            val msg = "offline_server.py not found in ${codeDir.absolutePath}"
+            appendServiceLog(dataDir, "ERROR: $msg")
+            writeLastStartError(dataDir, "Server package is incomplete: $msg")
             stopServerAndTerminateProcess()
             return
         }
@@ -165,11 +175,29 @@ class ServerForegroundService : Service() {
                 codeDir.absolutePath,
                 dataDir.absolutePath,
                 pin,
-                intentAdminPort ?: PortProbe.ADMIN_PORT,
+                resolvedAdminPort,
+                resolvedCdnPort,
             ).toString()
             appendServiceLog(dataDir, "STARTED: $resultJson")
+            val failedPorts = buildList {
+                if (Regex("\"admin_port\"\\s*:\\s*null").containsMatchIn(resultJson)) {
+                    add(resolvedAdminPort)
+                }
+                if (Regex("\"cdn_port\"\\s*:\\s*null").containsMatchIn(resultJson)) {
+                    add(resolvedCdnPort)
+                }
+            }
+            if (failedPorts.isNotEmpty()) {
+                val friendlyMsg = formatPortUnavailableMessage(failedPorts)
+                appendServiceLog(dataDir, "START_FAILED: Failed to bind port(s) ${failedPorts.joinToString(", ")}")
+                writeLastStartError(dataDir, friendlyMsg)
+                stopServerAndTerminateProcess()
+            }
         } catch (t: Throwable) {
-            appendServiceLog(dataDir, "START_FAILED: ${t.javaClass.simpleName}: ${t.message}")
+            val rawError = buildErrorChainText(t)
+            val friendlyMsg = formatStartFailureMessage(rawError, resolvedAdminPort, resolvedCdnPort)
+            appendServiceLog(dataDir, "START_FAILED: ${t.javaClass.simpleName}: ${t.message} | $friendlyMsg")
+            writeLastStartError(dataDir, friendlyMsg)
             stopServerAndTerminateProcess()
         }
     }
@@ -209,6 +237,35 @@ class ServerForegroundService : Service() {
         }
     }
 
+    private fun clearLastStartError(dataDir: File) {
+        try {
+            File(dataDir, LAST_START_ERROR_FILE).delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun writeLastStartError(dataDir: File, message: String) {
+        try {
+            File(dataDir, LAST_START_ERROR_FILE).writeText(message, Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildErrorChainText(t: Throwable): String {
+        val parts = mutableListOf<String>()
+        var cur: Throwable? = t
+        var depth = 0
+        while (cur != null && depth < 6) {
+            val msg = cur.message?.trim()
+            if (!msg.isNullOrEmpty()) {
+                parts.add(msg)
+            }
+            cur = cur.cause
+            depth++
+        }
+        return parts.joinToString(" | ")
+    }
+
     override fun onTimeout(startId: Int) {
         appendServiceLog(File(filesDir, "user_data"), "FGS_TIMEOUT(startId=$startId)")
         stopServerAndTerminateProcess()
@@ -230,17 +287,69 @@ class ServerForegroundService : Service() {
         const val ACTION_STOP = "dev.localbridge.launcher.action.STOP"
         const val EXTRA_ADMIN_PIN = "dev.localbridge.launcher.extra.ADMIN_PIN"
         const val EXTRA_ADMIN_PORT = "dev.localbridge.launcher.extra.ADMIN_PORT"
+        const val EXTRA_CDN_PORT = "dev.localbridge.launcher.extra.CDN_PORT"
+        const val LAST_START_ERROR_FILE = "last_start_error.txt"
         private const val CHANNEL_ID = "local_server_channel"
         private const val NOTIFICATION_ID = 4101
         private const val WAKE_LOCK_TAG = "LocalServerLauncher::ServerWakeLock"
 
-        fun start(context: Context, adminPin: String? = null, adminPort: Int = PortProbe.ADMIN_PORT) {
+        fun formatStartFailureMessage(
+            rawError: String?,
+            adminPort: Int = PortProbe.ADMIN_PORT,
+            cdnPort: Int = PortProbe.CDN_PORT,
+        ): String {
+            val text = rawError?.trim().orEmpty()
+            val isBindConflict = text.contains("EADDRINUSE", ignoreCase = true) ||
+                text.contains("Address already in use", ignoreCase = true) ||
+                text.contains("Errno 98", ignoreCase = true) ||
+                text.contains("Errno 48", ignoreCase = true) ||
+                text.contains("WinError 10048", ignoreCase = true) ||
+                text.contains("bind", ignoreCase = true)
+            if (isBindConflict) {
+                val detectedPort = detectPortFromError(text, adminPort, cdnPort)
+                val portLabel = detectedPort?.toString() ?: "3000, 4000, $adminPort, or $cdnPort"
+                return "Port $portLabel is already in use or could not be opened. Close any other app or server using port $portLabel, then try again."
+            }
+            if (text.isBlank()) {
+                return "Server failed to start (ports 3000, 4000, $adminPort, or $cdnPort). Check View Logs for details."
+            }
+            val firstLine = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            return "Server failed to start: $firstLine. Check View Logs for details."
+        }
+
+        fun formatPortUnavailableMessage(failedPorts: List<Int>): String {
+            if (failedPorts.isEmpty()) {
+                return "Server took longer than expected to start. Check View Logs for details."
+            }
+            val portsText = failedPorts.distinct().joinToString(", ")
+            return "Could not open port $portsText (already in use or blocked). Close any other app using port $portsText, or check View Logs for details."
+        }
+
+        private fun detectPortFromError(text: String, adminPort: Int, cdnPort: Int): Int? {
+            val knownPorts = listOf(3000, 4000, adminPort, cdnPort).distinct()
+            for (p in knownPorts) {
+                if (Regex("\\b$p\\b").containsMatchIn(text)) {
+                    return p
+                }
+            }
+            val portMatch = Regex("(?:port\\s+|:)(\\d{2,5})\\b", RegexOption.IGNORE_CASE).find(text)
+            val parsed = portMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
+            return parsed?.takeIf { it in 1..65535 }
+        }
+
+        fun start(
+            context: Context,
+            adminPin: String? = null,
+            adminPort: Int = PortProbe.ADMIN_PORT,
+            cdnPort: Int = PortProbe.CDN_PORT,
+        ) {
             val intent = Intent(context, ServerForegroundService::class.java).apply {
                 action = ACTION_START
                 if (!adminPin.isNullOrBlank()) {
                     putExtra(EXTRA_ADMIN_PIN, adminPin)
                 }
                 putExtra(EXTRA_ADMIN_PORT, adminPort)
+                putExtra(EXTRA_CDN_PORT, cdnPort)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

@@ -27,6 +27,9 @@
     <string name="setup_step3_title">3. Offline Game Mode</string>
     <string name="setup_file_access_label">File Access</string>
     <string name="setup_game_mode_label">Game Mode</string>
+    <string name="setup_region_label">Region</string>
+    <string name="region_asia">Asia</string>
+    <string name="region_us">US</string>
 
     <!-- Bundle & Setup Buttons -->
     <string name="btn_import_zip">Import Server Package (ZIP)</string>
@@ -45,17 +48,22 @@
     <string name="port_login">Login</string>
     <string name="port_game">Game</string>
     <string name="port_admin">Admin</string>
+    <string name="port_cdn">CDN 18082</string>
     <string name="label_admin_pin">Admin PIN</string>
     <string name="cd_toggle_pin">Show or hide PIN</string>
     <string name="btn_copy">Copy</string>
     <string name="btn_start_server">Start Offline Server</string>
     <string name="btn_open_admin">Open Account Manager</string>
+    <string name="btn_open_game">Open Game</string>
     <string name="btn_stop_server">Stop Server</string>
 
     <!-- Tools & Maintenance Card -->
     <string name="tools_card_title">Tools &amp; Maintenance</string>
     <string name="btn_battery">Background Mode</string>
     <string name="btn_view_logs">View Logs</string>
+    <string name="btn_export_logs">Export Logs</string>
+    <string name="export_logs_hint">Exports sanitized launcher and server logs (not Unity game logcat).</string>
+    <string name="export_logs_chooser_title">Share Sanitized Logs</string>
 
     <!-- OTA Card -->
     <string name="ota_card_title">Advanced: Online Updates</string>

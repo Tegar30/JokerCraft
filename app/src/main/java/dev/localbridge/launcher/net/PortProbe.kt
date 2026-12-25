@@ -7,8 +7,9 @@ data class PortsStatus(
     val login3000: Boolean,
     val game4000: Boolean,
     val admin: Boolean,
+    val cdn: Boolean = false,
 ) {
-    val allUp: Boolean get() = login3000 && game4000 && admin
+    val allUp: Boolean get() = login3000 && game4000 && admin && cdn
 }
 
 object PortProbe {
@@ -18,6 +19,13 @@ object PortProbe {
         val raw = System.getenv("ACE_ADMIN_PORT")?.trim()
         val parsed = raw?.toIntOrNull()
         if (parsed != null && parsed in 1..65535) parsed else 18081
+    }
+
+    // Virtual MGRP CDN port: ACE_CDN_PORT env (1-65535) when valid, else 18082.
+    val CDN_PORT: Int = run {
+        val raw = System.getenv("ACE_CDN_PORT")?.trim()
+        val parsed = raw?.toIntOrNull()
+        if (parsed != null && parsed in 1..65535) parsed else 18082
     }
 
     fun isPortOpen(port: Int, host: String = "127.0.0.1", timeoutMs: Int = 250): Boolean {
@@ -36,6 +44,7 @@ object PortProbe {
             login3000 = isPortOpen(3000),
             game4000 = isPortOpen(4000),
             admin = isPortOpen(ADMIN_PORT),
+            cdn = isPortOpen(CDN_PORT),
         )
     }
 

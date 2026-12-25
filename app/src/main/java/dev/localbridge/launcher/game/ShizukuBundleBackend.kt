@@ -33,7 +33,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
             .daemon(false)
             .processNameSuffix("shizuku_fs")
             .debuggable(false)
-            .version(1)
+            .version(2)
             .tag("localbridge_shizuku_fs")
     }
 
@@ -76,7 +76,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
         }
     }
 
-    override fun inspectTargetFile(): TargetFileInfo {
+    override fun inspectTargetFile(region: GameRegion): TargetFileInfo {
         val status = checkStatus()
         if (status != ShizukuStatus.READY) {
             return TargetFileInfo(
@@ -94,12 +94,12 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 error = "Failed to connect to Shizuku UserService.",
             )
         return try {
-            val exists = svc.targetExists()
+            val exists = svc.targetExists(region.bundlePath)
             if (!exists) {
                 TargetFileInfo(exists = false, sizeBytes = 0L, sha256 = "")
             } else {
-                val size = svc.getTargetSize()
-                val sha = svc.getTargetSha256().orEmpty()
+                val size = svc.getTargetSize(region.bundlePath)
+                val sha = svc.getTargetSha256(region.bundlePath).orEmpty()
                 TargetFileInfo(exists = true, sizeBytes = size, sha256 = sha)
             }
         } catch (t: Throwable) {
@@ -112,11 +112,11 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
         }
     }
 
-    override fun forceStopGame(): BackendOpResult {
+    override fun forceStopGame(region: GameRegion): BackendOpResult {
         val svc = getOrBindService()
             ?: return BackendOpResult(false, "Shizuku UserService is not connected.")
         return try {
-            val exitCode = svc.forceStopGame()
+            val exitCode = svc.forceStopGame(region.packageName)
             if (exitCode == 0) {
                 BackendOpResult(true, "Game process force-stopped.")
             } else {
@@ -127,14 +127,15 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
         }
     }
 
-    override fun backupOriginalTo(destFile: File): BackendOpResult {
+    override fun backupOriginalTo(region: GameRegion, destFile: File): BackendOpResult {
         val svc = getOrBindService()
             ?: return BackendOpResult(false, "Shizuku UserService is not connected.")
+        val targetPath = region.bundlePath
         return try {
-            if (!svc.targetExists()) {
+            if (!svc.targetExists(targetPath)) {
                 return BackendOpResult(false, "logic.unity3d not found on device.")
             }
-            val totalSize = svc.getTargetSize()
+            val totalSize = svc.getTargetSize(targetPath)
             if (totalSize <= 0L) {
                 return BackendOpResult(false, "Invalid logic.unity3d size ($totalSize bytes).")
             }
@@ -147,7 +148,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 var offset = 0L
                 while (offset < totalSize) {
                     val toRead = minOf(CHUNK_SIZE.toLong(), totalSize - offset).toInt()
-                    val chunk = svc.readTargetChunk(offset, toRead)
+                    val chunk = svc.readTargetChunk(targetPath, offset, toRead)
                         ?: return BackendOpResult(false, "Failed to read file chunk at offset $offset.")
                     if (chunk.isEmpty()) break
                     out.write(chunk)
@@ -176,12 +177,43 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
         }
     }
 
-    override fun writePatchedFrom(sourceFile: File): BackendOpResult {
-        return streamFileToTarget(sourceFile, "writing patch file")
+    override fun writePatchedFrom(region: GameRegion, sourceFile: File): BackendOpResult {
+        return streamFileToTarget(region, sourceFile, "writing patch file")
     }
 
-    override fun restoreOriginalFrom(backupFile: File): BackendOpResult {
-        return streamFileToTarget(backupFile, "restoring original backup")
+    override fun restoreOriginalFrom(region: GameRegion, backupFile: File): BackendOpResult {
+        return streamFileToTarget(region, backupFile, "restoring original backup")
+    }
+
+    override fun syncMgrpMeta(region: GameRegion, dataDir: File): MgrpMetaSyncResult {
+        if (checkStatus() != ShizukuStatus.READY) {
+            return MgrpMetaSyncResult(
+                status = MgrpMetaSyncStatus.FAILED,
+                message = "Shizuku access is not ready.",
+            )
+        }
+        val svc = getOrBindService()
+            ?: return MgrpMetaSyncResult(
+                status = MgrpMetaSyncStatus.FAILED,
+                message = "Shizuku UserService is not connected.",
+            )
+        val sourcePath = region.mgrpMetaPath
+        val destFile = File(dataDir, region.mgrpCacheRelativePath())
+        val reader = object : MgrpSourceReader {
+            override fun exists(): Boolean = svc.targetExists(sourcePath)
+            override fun size(): Long = svc.getTargetSize(sourcePath)
+            override fun sha256(): String = svc.getTargetSha256(sourcePath).orEmpty()
+            override fun readChunk(offset: Long, length: Int): ByteArray? =
+                svc.readTargetChunk(sourcePath, offset, length)
+        }
+        return try {
+            MgrpMetaSyncer.sync(region.label, reader, destFile)
+        } catch (t: Throwable) {
+            MgrpMetaSyncResult(
+                status = MgrpMetaSyncStatus.FAILED,
+                message = "Failed to sync MGRP cache via Shizuku: ${t.message}",
+            )
+        }
     }
 
     override fun release() {
@@ -194,14 +226,14 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
         }
     }
 
-    private fun streamFileToTarget(sourceFile: File, actionLabel: String): BackendOpResult {
+    private fun streamFileToTarget(region: GameRegion, sourceFile: File, actionLabel: String): BackendOpResult {
         if (!sourceFile.isFile || sourceFile.length() <= 0L) {
             return BackendOpResult(false, "Invalid source file ${sourceFile.name}.")
         }
         val svc = getOrBindService()
             ?: return BackendOpResult(false, "Shizuku UserService is not connected.")
         return try {
-            if (!svc.beginWriteTarget()) {
+            if (!svc.beginWriteTarget(region.bundlePath)) {
                 return BackendOpResult(false, "Failed to open temporary target file via Shizuku.")
             }
             val buf = ByteArray(CHUNK_SIZE)

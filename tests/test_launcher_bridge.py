@@ -150,5 +150,38 @@ class AdminPortTests(unittest.TestCase):
                 os.environ["ACE_ADMIN_PORT"] = old
 
 
+class CdnPortTests(unittest.TestCase):
+    def test_default_is_18082(self) -> None:
+        old = os.environ.pop("ACE_CDN_PORT", None)
+        try:
+            self.assertEqual(launcher_bridge._resolve_cdn_port(), 18082)
+        finally:
+            if old is not None:
+                os.environ["ACE_CDN_PORT"] = old
+
+    def test_env_override(self) -> None:
+        old = os.environ.get("ACE_CDN_PORT")
+        os.environ["ACE_CDN_PORT"] = "19082"
+        try:
+            self.assertEqual(launcher_bridge._resolve_cdn_port(), 19082)
+        finally:
+            if old is None:
+                os.environ.pop("ACE_CDN_PORT", None)
+            else:
+                os.environ["ACE_CDN_PORT"] = old
+
+    def test_out_of_range_env_falls_back(self) -> None:
+        old = os.environ.get("ACE_CDN_PORT")
+        try:
+            for bad in ("0", "65536", "-1", "abc", ""):
+                os.environ["ACE_CDN_PORT"] = bad
+                self.assertEqual(launcher_bridge._resolve_cdn_port(), 18082)
+        finally:
+            if old is None:
+                os.environ.pop("ACE_CDN_PORT", None)
+            else:
+                os.environ["ACE_CDN_PORT"] = old
+
+
 if __name__ == "__main__":
     unittest.main()
