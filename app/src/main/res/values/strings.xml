@@ -62,8 +62,31 @@
     <string name="btn_battery">Background Mode</string>
     <string name="btn_view_logs">View Logs</string>
     <string name="btn_export_logs">Export Logs</string>
+    <string name="btn_check_resources">Check Resources</string>
     <string name="export_logs_hint">Exports sanitized launcher and server logs (not Unity game logcat).</string>
     <string name="export_logs_chooser_title">Share Sanitized Logs</string>
+
+    <!-- Resource Check Bottom Sheet -->
+    <string name="resource_check_title">Resource Check</string>
+    <string name="resource_check_ok_count">OK: %1$d</string>
+    <string name="resource_check_warn_count">WARN: %1$d</string>
+    <string name="resource_check_fail_count">FAIL: %1$d</string>
+    <string name="resource_check_mode_standard">Standard Mode</string>
+    <string name="resource_check_mode_full">Full Mode</string>
+    <string name="resource_check_mode_cancelled">Cancelled</string>
+    <string name="resource_check_running">Checking resources…</string>
+    <string name="resource_check_running_standard">Running standard checks…</string>
+    <string name="resource_check_running_full">Starting full check (~14,316 files)…</string>
+    <string name="resource_check_cancelling">Cancelling…</string>
+    <string name="resource_check_done">Done</string>
+    <string name="resource_check_error">Check failed: %1$s</string>
+    <string name="btn_check_standard">Re-run Standard</string>
+    <string name="btn_check_full">Full Check (~14k)</string>
+    <string name="btn_cancel_check">Cancel Check</string>
+    <string name="btn_copy_report">Copy Report</string>
+    <string name="resource_check_report_copied">Sanitized report copied</string>
+    <string name="resource_check_audit_missing_bundle">Admin data audit unavailable: active server bundle is older (e.g. v0.5.2) without admin_data_audit.py.</string>
+    <string name="resource_check_audit_pending_server">Admin data audit pending for %1$s: start or restart the offline server to generate data_audit_latest.json.</string>
 
     <!-- OTA Card -->
     <string name="ota_card_title">Advanced: Online Updates</string>

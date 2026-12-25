@@ -17,17 +17,29 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import dev.localbridge.launcher.R
 import dev.localbridge.launcher.data.LauncherPrefs
+import dev.localbridge.launcher.game.GameResourceChecker
 import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.ui.MainActivity
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ServerForegroundService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
+    private val auditExecutor = Executors.newSingleThreadExecutor()
     private var wakeLock: PowerManager.WakeLock? = null
 
     @Volatile
     private var isStopping = false
+
+    @Volatile
+    private var isServerRunning = false
+
+    private val isAuditInFlight = AtomicBoolean(false)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,6 +62,14 @@ class ServerForegroundService : Service() {
                 acquireWakeLock()
                 executor.execute {
                     bootPythonServer(intentPin, intentAdminPort, intentCdnPort)
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_RUN_DATA_AUDIT -> {
+                if (isServerRunning && !isStopping && Python.isStarted()) {
+                    val codeDir = File(filesDir, "server_code/active")
+                    val dataDir = File(filesDir, "user_data")
+                    scheduleDataAuditBestEffort(codeDir, dataDir)
                 }
                 return START_NOT_STICKY
             }
@@ -192,6 +212,9 @@ class ServerForegroundService : Service() {
                 appendServiceLog(dataDir, "START_FAILED: Failed to bind port(s) ${failedPorts.joinToString(", ")}")
                 writeLastStartError(dataDir, friendlyMsg)
                 stopServerAndTerminateProcess()
+            } else {
+                isServerRunning = true
+                scheduleDataAuditBestEffort(codeDir, dataDir)
             }
         } catch (t: Throwable) {
             val rawError = buildErrorChainText(t)
@@ -205,6 +228,7 @@ class ServerForegroundService : Service() {
     private fun stopServerAndTerminateProcess() {
         if (isStopping) return
         isStopping = true
+        isServerRunning = false
         executor.execute {
             val dataDir = File(filesDir, "user_data")
             try {
@@ -276,8 +300,45 @@ class ServerForegroundService : Service() {
         stopServerAndTerminateProcess()
     }
 
+    private fun scheduleDataAuditBestEffort(codeDir: File, dataDir: File) {
+        if (!isAuditInFlight.compareAndSet(false, true)) return
+        auditExecutor.execute {
+            try {
+                if (isStopping || !isServerRunning) return@execute
+                val auditScript = File(codeDir, "admin_data_audit.py")
+                if (!auditScript.isFile) {
+                    appendServiceLog(dataDir, "DATA_AUDIT: skipped (admin_data_audit.py not present in active bundle)")
+                    return@execute
+                }
+                if (!Python.isStarted()) {
+                    appendServiceLog(dataDir, "DATA_AUDIT: skipped (Python runtime not active)")
+                    return@execute
+                }
+                val wrote = writeDataAuditSnapshotAtomic(
+                    dataDir = dataDir,
+                    activeCodeDir = codeDir,
+                    auditJsonRunner = { dir, signature, timestampUtc ->
+                        val bridge = Python.getInstance().getModule("launcher_bridge")
+                        bridge.callAttr("run_data_audit", dir.absolutePath, signature, timestampUtc).toString()
+                    },
+                )
+                if (wrote) {
+                    appendServiceLog(dataDir, "DATA_AUDIT: wrote ${GameResourceChecker.DATA_AUDIT_CACHE_FILE}")
+                } else {
+                    appendServiceLog(dataDir, "DATA_AUDIT: skipped (no valid audit snapshot returned)")
+                }
+            } catch (t: Throwable) {
+                appendServiceLog(dataDir, "DATA_AUDIT_ERR: ${t.javaClass.simpleName}: ${t.message}")
+            } finally {
+                isAuditInFlight.set(false)
+            }
+        }
+    }
+
     override fun onDestroy() {
+        isServerRunning = false
         releaseWakeLock()
+        auditExecutor.shutdownNow()
         executor.shutdownNow()
         super.onDestroy()
     }
@@ -285,6 +346,7 @@ class ServerForegroundService : Service() {
     companion object {
         const val ACTION_START = "dev.localbridge.launcher.action.START"
         const val ACTION_STOP = "dev.localbridge.launcher.action.STOP"
+        const val ACTION_RUN_DATA_AUDIT = "dev.localbridge.launcher.action.RUN_DATA_AUDIT"
         const val EXTRA_ADMIN_PIN = "dev.localbridge.launcher.extra.ADMIN_PIN"
         const val EXTRA_ADMIN_PORT = "dev.localbridge.launcher.extra.ADMIN_PORT"
         const val EXTRA_CDN_PORT = "dev.localbridge.launcher.extra.CDN_PORT"
@@ -364,5 +426,88 @@ class ServerForegroundService : Service() {
             }
             context.startService(intent)
         }
+
+        fun requestDataAudit(context: Context) {
+            val intent = Intent(context, ServerForegroundService::class.java).apply {
+                action = ACTION_RUN_DATA_AUDIT
+            }
+            try {
+                // Deliberately use startService (never startForegroundService) so this only
+                // triggers when :server is already running in foreground.
+                context.startService(intent)
+            } catch (_: IllegalStateException) {
+            } catch (_: SecurityException) {
+            }
+        }
+
+        internal fun formatUtcTimestamp(epochMs: Long): String {
+            val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            return fmt.format(Date(epochMs))
+        }
+
+        internal fun buildDataAuditSnapshotJson(
+            rawAuditJson: String,
+            tablesSignature: String,
+            timestampUtc: String,
+        ): String? {
+            val trimmed = rawAuditJson.trim()
+            if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null
+            if (Regex(""""available"\s*:\s*false""").containsMatchIn(trimmed)) return null
+            val hasSummaryCounts = Regex(""""OK"\s*:\s*\d+""").containsMatchIn(trimmed) &&
+                Regex(""""WARN"\s*:\s*\d+""").containsMatchIn(trimmed) &&
+                Regex(""""FAIL"\s*:\s*\d+""").containsMatchIn(trimmed)
+            if (!hasSummaryCounts) return null
+
+            var result = trimmed
+            val sigRegex = Regex(""""tables_signature"\s*:\s*"[^"]*"""")
+            val escapedSig = escapeJsonString(tablesSignature)
+            result = if (sigRegex.containsMatchIn(result)) {
+                sigRegex.replaceFirst(result, Regex.escapeReplacement("\"tables_signature\":\"$escapedSig\""))
+            } else {
+                "{\"tables_signature\":\"$escapedSig\"," + result.substring(1)
+            }
+
+            val tsRegex = Regex(""""timestamp_utc"\s*:\s*"[^"]*"""")
+            val escapedTs = escapeJsonString(timestampUtc)
+            result = if (tsRegex.containsMatchIn(result)) {
+                tsRegex.replaceFirst(result, Regex.escapeReplacement("\"timestamp_utc\":\"$escapedTs\""))
+            } else {
+                "{\"timestamp_utc\":\"$escapedTs\"," + result.substring(1)
+            }
+            return result
+        }
+
+        internal fun writeDataAuditSnapshotAtomic(
+            dataDir: File,
+            activeCodeDir: File,
+            auditJsonRunner: (activeCodeDir: File, tablesSignature: String, timestampUtc: String) -> String,
+            clockMs: () -> Long = { System.currentTimeMillis() },
+        ): Boolean {
+            if (!File(activeCodeDir, "admin_data_audit.py").isFile) return false
+            val signature = GameResourceChecker.computeTablesSignature(activeCodeDir)
+            val timestampUtc = formatUtcTimestamp(clockMs())
+            val rawJson = auditJsonRunner(activeCodeDir, signature, timestampUtc)
+            val snapshotJson = buildDataAuditSnapshotJson(rawJson, signature, timestampUtc) ?: return false
+
+            dataDir.mkdirs()
+            val target = File(dataDir, GameResourceChecker.DATA_AUDIT_CACHE_FILE)
+            val tmp = File(dataDir, ".${GameResourceChecker.DATA_AUDIT_CACHE_FILE}.tmp")
+            return try {
+                tmp.writeText(snapshotJson, Charsets.UTF_8)
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+                true
+            } catch (t: Throwable) {
+                runCatching { tmp.delete() }
+                throw t
+            }
+        }
+
+        private fun escapeJsonString(value: String): String =
+            value.replace("\\", "\\\\").replace("\"", "\\\"")
     }
 }

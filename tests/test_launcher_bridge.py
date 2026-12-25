@@ -183,5 +183,35 @@ class CdnPortTests(unittest.TestCase):
                 os.environ["ACE_CDN_PORT"] = old
 
 
+class RunDataAuditTests(unittest.TestCase):
+    def test_missing_audit_script_returns_unavailable_json(self) -> None:
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = launcher_bridge.run_data_audit(tmp, "sig123", "2026-12-25T13:00:00Z")
+            data = json.loads(raw)
+            self.assertFalse(data["available"])
+
+    def test_runs_audit_script_and_attaches_signature_and_timestamp(self) -> None:
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            script = pathlib.Path(tmp) / "admin_data_audit.py"
+            script.write_text(
+                "def run_admin_data_audit(base_dir):\n"
+                "    return {'ok': True, 'summary': {'OK': 17, 'WARN': 1, 'FAIL': 0}, 'checks': []}\n",
+                encoding="utf-8",
+            )
+            raw = launcher_bridge.run_data_audit(tmp, "deadbeef01234567", "2026-12-25T13:05:00Z")
+            data = json.loads(raw)
+            self.assertTrue(data["available"])
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["summary"], {"OK": 17, "WARN": 1, "FAIL": 0})
+            self.assertEqual(data["tables_signature"], "deadbeef01234567")
+            self.assertEqual(data["timestamp_utc"], "2026-12-25T13:05:00Z")
+
+
 if __name__ == "__main__":
     unittest.main()

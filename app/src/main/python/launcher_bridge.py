@@ -114,6 +114,45 @@ def start_embedded_server(
     )
 
 
+def run_data_audit(
+    code_dir: str,
+    tables_signature: str = "",
+    timestamp_utc: str = "",
+) -> str:
+    """Run admin_data_audit.py read-only against code_dir without PIN or save access."""
+    code_path = Path(code_dir).resolve()
+    audit_file = code_path / "admin_data_audit.py"
+    if not audit_file.is_file():
+        return json.dumps(
+            {
+                "available": False,
+                "reason": "admin_data_audit.py not found in active server bundle",
+            }
+        )
+
+    code_str = str(code_path)
+    if code_str in sys.path:
+        sys.path.remove(code_str)
+    sys.path.insert(0, code_str)
+    # Drop cached module so switching active/ bundles loads the updated script.
+    sys.modules.pop("admin_data_audit", None)
+    import admin_data_audit  # noqa: E402
+
+    result = admin_data_audit.run_admin_data_audit(code_str)
+    if isinstance(result, dict):
+        payload = dict(result)
+    else:
+        payload = {
+            "ok": False,
+            "summary": {"OK": 0, "WARN": 0, "FAIL": 1},
+            "checks": [],
+        }
+    payload["available"] = True
+    payload["tables_signature"] = str(tables_signature or "")
+    payload["timestamp_utc"] = str(timestamp_utc or "")
+    return json.dumps(payload, ensure_ascii=False)
+
+
 def stop_embedded_server() -> None:
     """Stop offline_server cleanly if already imported."""
     mod = sys.modules.get("offline_server")

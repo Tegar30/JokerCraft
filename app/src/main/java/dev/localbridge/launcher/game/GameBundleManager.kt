@@ -180,6 +180,25 @@ class GameBundleManager internal constructor(
 
     fun release() = backend.release()
 
+    fun createResourceChecker(region: GameRegion = activeRegion): GameResourceChecker {
+        val snapshotManager = GameBundleManager(
+            filesDir = filesDir,
+            cacheDir = cacheDir,
+            backend = backend,
+            shizukuMode = shizukuMode,
+            installedVersionProvider = installedVersionProvider,
+            patchCopier = patchCopier,
+            metadataCodec = metadataCodec,
+        ).apply { setRegion(region) }
+        return GameResourceChecker(
+            backend = backend,
+            bundleSnapshotProvider = { r ->
+                snapshotManager.setRegion(r)
+                snapshotManager.getSnapshot()
+            },
+        )
+    }
+
     fun getSnapshot(): GameBundleSnapshot {
         val status = backend.checkStatus()
         val meta = readBackupMetadata()

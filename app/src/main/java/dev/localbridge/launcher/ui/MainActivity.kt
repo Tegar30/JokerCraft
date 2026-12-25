@@ -43,6 +43,7 @@ import dev.localbridge.launcher.game.GameBundleActionResult
 import dev.localbridge.launcher.game.GameBundleManager
 import dev.localbridge.launcher.game.GameBundleSnapshot
 import dev.localbridge.launcher.game.GameRegion
+import dev.localbridge.launcher.game.GameResourceChecker
 import dev.localbridge.launcher.game.LogicFileStatus
 import dev.localbridge.launcher.game.ShizukuStatus
 import dev.localbridge.launcher.game.TargetFileInfo
@@ -57,7 +58,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
     private lateinit var prefs: LauncherPrefs
     private lateinit var bundleManager: ZipBundleManager
     private lateinit var gameBundleManager: GameBundleManager
@@ -89,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnImportZip: MaterialButton
     private lateinit var btnBatterySettings: MaterialButton
     private lateinit var btnViewLogs: MaterialButton
+    private lateinit var btnCheckResources: MaterialButton
     private lateinit var btnExportLogs: MaterialButton
     private lateinit var tvShizukuStatus: TextView
     private lateinit var tvLogicStatus: TextView
@@ -245,6 +247,7 @@ class MainActivity : AppCompatActivity() {
         btnImportZip = findViewById(R.id.btnImportZip)
         btnBatterySettings = findViewById(R.id.btnBatterySettings)
         btnViewLogs = findViewById(R.id.btnViewLogs)
+        btnCheckResources = findViewById(R.id.btnCheckResources)
         btnExportLogs = findViewById(R.id.btnExportLogs)
         tvShizukuStatus = findViewById(R.id.tvShizukuStatus)
         tvLogicStatus = findViewById(R.id.tvLogicStatus)
@@ -318,6 +321,10 @@ class MainActivity : AppCompatActivity() {
         }
         btnViewLogs.setOnClickListener {
             showRecentLogsDialog()
+        }
+        btnCheckResources.setOnClickListener {
+            ResourceCheckBottomSheet.newInstance(gameBundleManager.activeRegion.id)
+                .show(supportFragmentManager, ResourceCheckBottomSheet.TAG)
         }
         btnExportLogs.setOnClickListener {
             exportAndShareLogs()
@@ -768,6 +775,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    override fun provideResourceChecker(region: GameRegion): GameResourceChecker =
+        gameBundleManager.createResourceChecker(region)
 
     private fun exportAndShareLogs() {
         if (isBusy) return

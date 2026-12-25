@@ -116,4 +116,76 @@ class LogExporterTest {
             assertTrue(diagText.contains("18082:true"))
         }
     }
+
+    @Test
+    fun exportLogsZipIncludesSanitizedLastResourceCheckWhenPresentAndSkipsWhenMissing() {
+        val filesRoot = File(tempFolder.root, "files_rc").apply { mkdirs() }
+        val userDataDir = File(filesRoot, "user_data").apply { mkdirs() }
+        val cacheDir = File(tempFolder.root, "cache_rc").apply { mkdirs() }
+        val diagnostics = ExportDiagnostics(
+            versionName = "0.5.3",
+            versionCode = 4L,
+            androidSdkInt = 34,
+            selectedRegionLabel = "Asia",
+            portsStatus = PortsStatus(login3000 = true, game4000 = true, admin = true, cdn = true),
+            adminPort = 18081,
+            cdnPort = 18082,
+            serverCodeExists = true,
+        )
+
+        // 1. Missing last_resource_check.txt must not fail export or create entry.
+        val zipWithout = LogExporter.exportLogsZip(
+            userDataDir = userDataDir,
+            cacheDir = cacheDir,
+            diagnostics = diagnostics,
+            extraSecrets = listOf("654321"),
+            nowEpochMs = 10_000L,
+            filesDir = filesRoot,
+        )
+        ZipFile(zipWithout).use { zf ->
+            assertEquals(null, zf.getEntry("last_resource_check.txt"))
+            assertTrue(zf.getEntry("launcher_diagnostics.txt") != null)
+        }
+
+        // 2. Present last_resource_check.txt must be sanitized and included.
+        val reportFile = File(filesRoot, LogExporter.LAST_RESOURCE_CHECK_REL_PATH).apply {
+            parentFile?.mkdirs()
+            writeText(
+                """
+                ACECRAFT Resource Check Report
+                mode=STANDARD region=as
+                summary: OK=6 WARN=1 FAIL=0
+                did=9000000000000000001 token=secret_rc_tok open_id=oid_rc sSessionKey=sess_rc
+                Cookie: admin_sid=cookie_rc
+                Authorization: Bearer jwt_rc
+                pin=654321
+                """.trimIndent(),
+                Charsets.UTF_8,
+            )
+        }
+        assertTrue(reportFile.isFile)
+        val zipWith = LogExporter.exportLogsZip(
+            userDataDir = userDataDir,
+            cacheDir = cacheDir,
+            diagnostics = diagnostics,
+            extraSecrets = listOf("654321"),
+            nowEpochMs = 20_000L,
+            filesDir = filesRoot,
+        )
+        ZipFile(zipWith).use { zf ->
+            val entry = zf.getEntry("last_resource_check.txt")
+            assertTrue(entry != null)
+            val text = zf.getInputStream(entry).bufferedReader().readText()
+            assertTrue(text.contains("ACECRAFT Resource Check Report"))
+            assertTrue(text.contains("summary: OK=6 WARN=1 FAIL=0"))
+            assertFalse(text.contains("9000000000000000001"))
+            assertFalse(text.contains("secret_rc_tok"))
+            assertFalse(text.contains("oid_rc"))
+            assertFalse(text.contains("sess_rc"))
+            assertFalse(text.contains("cookie_rc"))
+            assertFalse(text.contains("jwt_rc"))
+            assertFalse(text.contains("654321"))
+            assertTrue(text.contains("[REDACTED]"))
+        }
+    }
 }

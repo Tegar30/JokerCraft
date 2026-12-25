@@ -25,10 +25,12 @@ data class ExportDiagnostics(
 )
 
 object LogExporter {
+    const val LAST_RESOURCE_CHECK_REL_PATH = "logs/last_resource_check.txt"
     private const val EXPORTS_DIR_NAME = "exports"
     private const val EXPORT_PREFIX = "acecraft_offline_logs_"
     private const val EXPORT_SUFFIX = ".zip"
     private const val MAX_RETAINED_ZIPS = 3
+    private const val MAX_RESOURCE_CHECK_BYTES = 128 * 1024
     private const val REDACTED = "[REDACTED]"
 
     private val AUTHORIZATION_HEADER_REGEX = Regex(
@@ -93,6 +95,7 @@ object LogExporter {
         diagnostics: ExportDiagnostics,
         extraSecrets: Collection<String> = emptyList(),
         nowEpochMs: Long = System.currentTimeMillis(),
+        filesDir: File? = userDataDir.parentFile,
     ): File {
         val exportsDir = File(cacheDir, EXPORTS_DIR_NAME).apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).apply {
@@ -128,6 +131,21 @@ object LogExporter {
                         zos,
                         "last_start_error.txt",
                         sanitizeLogText(lastErr.readText(Charsets.UTF_8), extraSecrets),
+                    )
+                }
+
+                val lastResourceCheck = filesDir?.let { File(it, LAST_RESOURCE_CHECK_REL_PATH) }
+                if (lastResourceCheck != null && lastResourceCheck.isFile) {
+                    val rawReport = lastResourceCheck.readText(Charsets.UTF_8)
+                    val boundedReport = if (rawReport.length > MAX_RESOURCE_CHECK_BYTES) {
+                        rawReport.take(MAX_RESOURCE_CHECK_BYTES) + "\n...[truncated]"
+                    } else {
+                        rawReport
+                    }
+                    writeZipEntry(
+                        zos,
+                        "last_resource_check.txt",
+                        sanitizeLogText(boundedReport, extraSecrets),
                     )
                 }
 
