@@ -400,4 +400,79 @@ class GameResourceCheckerTest {
         assertEquals(CheckStatus.OK, findItem(fullReport, "mgrp_meta_case_duplicates").status)
         assertEquals(CheckStatus.WARN, findItem(fullReport, "asset_completeness").status)
     }
+
+    @Test
+    fun emptyLocalMetaFileReturnsWarnWithoutCrash() {
+        val codeDir = setupActiveCodeDir()
+        val dataDir = tempFolder.newFolder("user_data_empty_meta")
+        writeLocalMeta(dataDir, GameRegion.ASIA, "")
+
+        val checker = GameResourceChecker(
+            backend = FakeCheckBackend(),
+            bundleSnapshotProvider = { patchedSnapshot() },
+            portsStatusProvider = { PortsStatus(login3000 = true, game4000 = true, admin = true, cdn = true) },
+        )
+
+        val report = checker.runStandardCheck(GameRegion.ASIA, codeDir, dataDir)
+        val dupItem = findItem(report, "mgrp_meta_case_duplicates")
+        assertEquals(CheckStatus.WARN, dupItem.status)
+        assertTrue(dupItem.message.contains("empty (0 bytes)"))
+        assertEquals("0", dupItem.details["size_bytes"])
+    }
+
+    @Test
+    fun fullCheckIsolatesAdminAuditProviderExceptionAndRedactsSecrets() {
+        val codeDir = setupActiveCodeDir(includeAuditScript = true)
+        val dataDir = tempFolder.newFolder("user_data_audit_throw")
+        val localMeta = writeLocalMeta(dataDir, GameRegion.ASIA, "Art/A.unity3d\u0000")
+        val sha = MgrpMetaSyncer.computeSha256(localMeta)
+        val backend = FakeCheckBackend(
+            remoteMeta = TargetFileInfo(true, localMeta.length(), sha),
+            assetListing = AssetFileListing(
+                ok = true,
+                truncated = false,
+                entries = listOf(AssetFileEntry("Art/A.unity3d", 10L)),
+            ),
+        )
+        val checker = GameResourceChecker(
+            backend = backend,
+            bundleSnapshotProvider = { patchedSnapshot() },
+            portsStatusProvider = { PortsStatus(login3000 = true, game4000 = true, admin = true, cdn = true) },
+            adminAuditProvider = { _, _, _ ->
+                throw IllegalStateException("audit crash token=secret123 PIN: 654321")
+            },
+        )
+
+        val report = checker.runFullCheck(GameRegion.ASIA, codeDir, dataDir)
+        assertFalse(report.cancelled)
+        val auditItem = findItem(report, "admin_data_audit")
+        assertEquals(CheckStatus.WARN, auditItem.status)
+        assertEquals("IllegalStateException", auditItem.details["error_type"])
+        assertFalse(auditItem.message.contains("secret123"))
+        assertFalse(auditItem.message.contains("654321"))
+        assertTrue(auditItem.message.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun standardCheckRedactsSensitiveExceptionMessages() {
+        val codeDir = setupActiveCodeDir()
+        val dataDir = tempFolder.newFolder("user_data_redact_std")
+        writeLocalMeta(dataDir, GameRegion.ASIA, "Art/A.unity3d\u0000")
+
+        val backend = object : BundleAccessBackend by FakeCheckBackend() {
+            override fun readRealVersionXml(region: GameRegion): RealVersionReadResult =
+                throw RuntimeException("ipc failed sSessionKey=deadbeef")
+        }
+        val checker = GameResourceChecker(
+            backend = backend,
+            bundleSnapshotProvider = { patchedSnapshot() },
+            portsStatusProvider = { PortsStatus(login3000 = true, game4000 = true, admin = true, cdn = true) },
+        )
+
+        val report = checker.runStandardCheck(GameRegion.ASIA, codeDir, dataDir)
+        val xmlItem = findItem(report, "realversion_xml")
+        assertEquals(CheckStatus.WARN, xmlItem.status)
+        assertFalse(xmlItem.message.contains("deadbeef"))
+        assertTrue(xmlItem.message.contains("[REDACTED]"))
+    }
 }

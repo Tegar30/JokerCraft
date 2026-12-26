@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.RemoteException
 import android.os.SystemClock
+import dev.localbridge.launcher.data.LogExporter
 import rikka.shizuku.Shizuku
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -124,12 +125,20 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 val sha = svc.getTargetSha256(region.bundlePath).orEmpty()
                 TargetFileInfo(exists = true, sizeBytes = size, sha256 = sha)
             }
+        } catch (e: RemoteException) {
+            invalidateRemoteService(svc)
+            TargetFileInfo(
+                exists = false,
+                sizeBytes = -1L,
+                sha256 = "",
+                error = formatStaleShizukuError(e),
+            )
         } catch (t: Throwable) {
             TargetFileInfo(
                 exists = false,
                 sizeBytes = -1L,
                 sha256 = "",
-                error = "Failed to read file info via Shizuku: ${t.message}",
+                error = "Failed to read file info via Shizuku: ${sanitizeThrowableDetail(t)}",
             )
         }
     }
@@ -276,9 +285,10 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 truncated = truncated,
             )
         } catch (e: RemoteException) {
+            invalidateRemoteService(svc)
             RealVersionReadResult(exists = false, error = formatStaleShizukuError(e))
         } catch (t: Throwable) {
-            RealVersionReadResult(exists = false, error = "Failed to read realversion.xml via Shizuku: ${t.message}")
+            RealVersionReadResult(exists = false, error = "Failed to read realversion.xml via Shizuku: ${sanitizeThrowableDetail(t)}")
         }
     }
 
@@ -309,13 +319,14 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 TargetFileInfo(exists = true, sizeBytes = size, sha256 = sha)
             }
         } catch (e: RemoteException) {
+            invalidateRemoteService(svc)
             TargetFileInfo(exists = false, sizeBytes = -1L, sha256 = "", error = formatStaleShizukuError(e))
         } catch (t: Throwable) {
             TargetFileInfo(
                 exists = false,
                 sizeBytes = -1L,
                 sha256 = "",
-                error = "Failed to inspect addres.meta via Shizuku: ${t.message}",
+                error = "Failed to inspect addres.meta via Shizuku: ${sanitizeThrowableDetail(t)}",
             )
         }
     }
@@ -339,22 +350,39 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
             val payload = svc.listRelativeFilesGzip(region.assetsRootPath)
             FileTreeLister.parseGzipListing(payload)
         } catch (e: RemoteException) {
+            invalidateRemoteService(svc)
             AssetFileListing(ok = false, truncated = false, error = formatStaleShizukuError(e))
         } catch (e: AbstractMethodError) {
+            invalidateRemoteService(svc)
             AssetFileListing(ok = false, truncated = false, error = formatStaleShizukuError(e))
         } catch (e: SecurityException) {
+            invalidateRemoteService(svc)
             AssetFileListing(ok = false, truncated = false, error = formatStaleShizukuError(e))
         } catch (t: Throwable) {
             AssetFileListing(
                 ok = false,
                 truncated = false,
-                error = "Failed to list game assets via Shizuku: ${t.message}",
+                error = "Failed to list game assets via Shizuku: ${sanitizeThrowableDetail(t)}",
             )
         }
     }
 
+    private fun invalidateRemoteService(failed: IShizukuFileService?) {
+        if (failed == null) return
+        synchronized(bindLock) {
+            if (remoteService === failed) {
+                remoteService = null
+            }
+        }
+    }
+
+    private fun sanitizeThrowableDetail(t: Throwable): String {
+        val raw = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+        return LogExporter.sanitizeLogText(raw).take(180)
+    }
+
     private fun formatStaleShizukuError(t: Throwable): String {
-        val detail = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+        val detail = sanitizeThrowableDetail(t)
         return "Shizuku service stub appears outdated or disconnected ($detail). Please restart Shizuku and retry."
     }
 

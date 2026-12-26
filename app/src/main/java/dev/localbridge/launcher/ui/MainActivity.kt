@@ -379,8 +379,10 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
             if (!supportFragmentManager.isStateSaved &&
                 supportFragmentManager.findFragmentByTag(ResourceCheckBottomSheet.TAG) == null
             ) {
-                ResourceCheckBottomSheet.newInstance(gameBundleManager.activeRegion.id)
-                    .show(supportFragmentManager, ResourceCheckBottomSheet.TAG)
+                runCatching {
+                    ResourceCheckBottomSheet.newInstance(gameBundleManager.activeRegion.id)
+                        .show(supportFragmentManager, ResourceCheckBottomSheet.TAG)
+                }
             }
         }
         btnCheckUpdates.setOnClickListener {

@@ -95,7 +95,7 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         btnCopyReport = view.findViewById(R.id.btnCopyResourceReport)
 
         tvRegion?.text = selectedRegion.label
-        view.findViewById<ImageButton>(R.id.btnCloseResourceCheck).setOnClickListener {
+        view.findViewById<ImageButton>(R.id.btnCloseResourceCheck)?.setOnClickListener {
             dismissAllowingStateLoss()
         }
         btnStandard?.setOnClickListener {
@@ -107,7 +107,7 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         btnCancel?.setOnClickListener {
             cancelFlag.set(true)
             clearWatchdog()
-            tvProgressLabel?.text = if (isAdded) getString(R.string.resource_check_cancelling) else ""
+            tvProgressLabel?.text = context?.getString(R.string.resource_check_cancelling).orEmpty()
             btnCancel?.isEnabled = false
             val cancelledRunId = activeRunId.get()
             if (isCheckRunning) {
@@ -116,9 +116,10 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
                     if (cancelledRunId == activeRunId.get() && isCheckRunning) {
                         activeRunId.incrementAndGet()
                         isCheckRunning = false
-                        if (isAdded && view != null) {
+                        val ctx = context
+                        if (isAdded && view != null && ctx != null) {
                             setRunningUi(running = false, mode = ResourceCheckMode.STANDARD)
-                            tvProgressLabel?.text = getString(R.string.resource_check_cancelled)
+                            tvProgressLabel?.text = ctx.getString(R.string.resource_check_cancelled)
                             layoutProgress?.visibility = View.VISIBLE
                         }
                     }
@@ -177,11 +178,12 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         val checker = try {
             host.provideResourceChecker(region)
         } catch (t: Throwable) {
-            if (isAdded && view != null) {
+            val ctx = context
+            if (isAdded && view != null && ctx != null) {
                 setRunningUi(running = false, mode = mode)
-                tvProgressLabel?.text = getString(
+                tvProgressLabel?.text = ctx.getString(
                     R.string.resource_check_error,
-                    t.message ?: t.javaClass.simpleName,
+                    sanitizeErrorSummary(t),
                 )
                 layoutProgress?.visibility = View.VISIBLE
             }
@@ -198,20 +200,28 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         setRunningUi(running = true, mode = mode)
         updateAuditNote(region)
 
-        if (mode == ResourceCheckMode.STANDARD) {
-            val watchdog = Runnable {
-                if (runId != activeRunId.get() || !isCheckRunning) return@Runnable
-                cancelFlag.set(true)
-                activeRunId.incrementAndGet()
-                isCheckRunning = false
-                if (!isAdded || view == null) return@Runnable
-                setRunningUi(running = false, mode = mode)
-                tvProgressLabel?.text = getString(R.string.resource_check_timeout)
-                layoutProgress?.visibility = View.VISIBLE
-            }
-            watchdogRunnable = watchdog
-            mainHandler.postDelayed(watchdog, STANDARD_WATCHDOG_TIMEOUT_MS)
+        val watchdogTimeoutMs = if (mode == ResourceCheckMode.FULL) {
+            FULL_WATCHDOG_TIMEOUT_MS
+        } else {
+            STANDARD_WATCHDOG_TIMEOUT_MS
         }
+        val watchdog = Runnable {
+            if (runId != activeRunId.get() || !isCheckRunning) return@Runnable
+            cancelFlag.set(true)
+            activeRunId.incrementAndGet()
+            isCheckRunning = false
+            val ctx = context
+            if (!isAdded || view == null || ctx == null) return@Runnable
+            setRunningUi(running = false, mode = mode)
+            tvProgressLabel?.text = if (mode == ResourceCheckMode.FULL) {
+                ctx.getString(R.string.resource_check_error, "Timed out after 90s (Shizuku may be slow or unresponsive)")
+            } else {
+                ctx.getString(R.string.resource_check_timeout)
+            }
+            layoutProgress?.visibility = View.VISIBLE
+        }
+        watchdogRunnable = watchdog
+        mainHandler.postDelayed(watchdog, watchdogTimeoutMs)
 
         try {
             checkExecutor.execute {
@@ -220,7 +230,7 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
                     if (File(activeCodeDir, "admin_data_audit.py").isFile) {
                         val cacheFile = File(dataDir, GameResourceChecker.DATA_AUDIT_CACHE_FILE)
                         if (!cacheFile.isFile && PortProbe.checkAll().allUp) {
-                            ServerForegroundService.requestDataAudit(appContext)
+                            runCatching { ServerForegroundService.requestDataAudit(appContext) }
                         }
                     }
 
@@ -264,9 +274,10 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
                         if (runId != activeRunId.get()) return@post
                         clearWatchdog()
                         isCheckRunning = false
-                        if (!isAdded || view == null) return@post
+                        val ctx = context
+                        if (!isAdded || view == null || ctx == null) return@post
                         setRunningUi(running = false, mode = mode)
-                        tvProgressLabel?.text = getString(R.string.resource_check_error, t.message ?: "unknown")
+                        tvProgressLabel?.text = ctx.getString(R.string.resource_check_error, sanitizeErrorSummary(t))
                         layoutProgress?.visibility = View.VISIBLE
                     }
                 }
@@ -274,22 +285,24 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         } catch (e: RejectedExecutionException) {
             clearWatchdog()
             isCheckRunning = false
-            if (isAdded && view != null) {
+            val ctx = context
+            if (isAdded && view != null && ctx != null) {
                 setRunningUi(running = false, mode = mode)
-                tvProgressLabel?.text = getString(
+                tvProgressLabel?.text = ctx.getString(
                     R.string.resource_check_error,
-                    e.message ?: "executor stopped",
+                    sanitizeErrorSummary(e),
                 )
                 layoutProgress?.visibility = View.VISIBLE
             }
         } catch (t: Throwable) {
             clearWatchdog()
             isCheckRunning = false
-            if (isAdded && view != null) {
+            val ctx = context
+            if (isAdded && view != null && ctx != null) {
                 setRunningUi(running = false, mode = mode)
-                tvProgressLabel?.text = getString(
+                tvProgressLabel?.text = ctx.getString(
                     R.string.resource_check_error,
-                    t.message ?: t.javaClass.simpleName,
+                    sanitizeErrorSummary(t),
                 )
                 layoutProgress?.visibility = View.VISIBLE
             }
@@ -310,6 +323,7 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun setRunningUi(running: Boolean, mode: ResourceCheckMode) {
+        val ctx = context ?: return
         btnStandard?.isEnabled = !running
         btnFull?.isEnabled = !running
         btnCopyReport?.isEnabled = !running && !lastReportText.isNullOrBlank()
@@ -317,8 +331,8 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         progressBar?.progress = if (running) 5 else 100
         tvProgressLabel?.text = when {
             !running -> ""
-            mode == ResourceCheckMode.FULL -> getString(R.string.resource_check_running_full)
-            else -> getString(R.string.resource_check_running_standard)
+            mode == ResourceCheckMode.FULL -> ctx.getString(R.string.resource_check_running_full)
+            else -> ctx.getString(R.string.resource_check_running_standard)
         }
         btnCancel?.visibility = if (running) View.VISIBLE else View.GONE
         btnCancel?.isEnabled = running
@@ -326,13 +340,13 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
 
     private fun renderReport(report: ResourceCheckReport) {
         val ctx = context ?: return
-        tvSummaryOk?.text = getString(R.string.resource_check_ok_count, report.summary.okCount)
-        tvSummaryWarn?.text = getString(R.string.resource_check_warn_count, report.summary.warnCount)
-        tvSummaryFail?.text = getString(R.string.resource_check_fail_count, report.summary.failCount)
+        tvSummaryOk?.text = ctx.getString(R.string.resource_check_ok_count, report.summary.okCount)
+        tvSummaryWarn?.text = ctx.getString(R.string.resource_check_warn_count, report.summary.warnCount)
+        tvSummaryFail?.text = ctx.getString(R.string.resource_check_fail_count, report.summary.failCount)
         tvCheckModeBadge?.text = when {
-            report.cancelled -> getString(R.string.resource_check_mode_cancelled)
-            report.mode == ResourceCheckMode.FULL -> getString(R.string.resource_check_mode_full)
-            else -> getString(R.string.resource_check_mode_standard)
+            report.cancelled -> ctx.getString(R.string.resource_check_mode_cancelled)
+            report.mode == ResourceCheckMode.FULL -> ctx.getString(R.string.resource_check_mode_full)
+            else -> ctx.getString(R.string.resource_check_mode_standard)
         }
 
         val container = containerItems ?: return
@@ -401,8 +415,8 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         val cacheExists = File(dataDir, GameResourceChecker.DATA_AUDIT_CACHE_FILE).isFile
 
         val noteText = when {
-            !scriptExists -> getString(R.string.resource_check_audit_missing_bundle)
-            !cacheExists -> getString(R.string.resource_check_audit_pending_server, region.label)
+            !scriptExists -> appContext.getString(R.string.resource_check_audit_missing_bundle)
+            !cacheExists -> appContext.getString(R.string.resource_check_audit_pending_server, region.label)
             else -> null
         }
         if (noteText != null) {
@@ -457,6 +471,11 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun sanitizeErrorSummary(t: Throwable): String {
+        val raw = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+        return LogExporter.sanitizeLogText(raw).take(MAX_ERROR_SUMMARY_CHARS)
+    }
+
     companion object {
         const val TAG = "ResourceCheckBottomSheet"
         const val LAST_REPORT_FILE_NAME = "last_resource_check.txt"
@@ -464,7 +483,9 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         private const val MAX_CACHED_REPORT_CHARS = 64 * 1024
         private const val MAX_VISIBLE_DETAIL_LINES = 8
         private const val MAX_DETAIL_VALUE_CHARS = 240
+        private const val MAX_ERROR_SUMMARY_CHARS = 180
         private const val STANDARD_WATCHDOG_TIMEOUT_MS = 15_000L
+        private const val FULL_WATCHDOG_TIMEOUT_MS = 90_000L
         private const val CANCEL_UNLOCK_GRACE_MS = 1_500L
 
         fun newInstance(regionId: String): ResourceCheckBottomSheet =

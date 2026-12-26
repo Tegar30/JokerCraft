@@ -156,13 +156,24 @@ class GameResourceChecker(
             return buildReport(ResourceCheckMode.FULL, region, items, cancelled = true)
         }
 
-        val completenessItem = checkAssetCompleteness(
-            localMeta = std.localMeta,
-            listing = std.assetListing,
-            isCancelled = isCancelled,
-        )
-        if (completenessItem == null) {
-            return buildReport(ResourceCheckMode.FULL, region, items, cancelled = true)
+        val completenessItem = try {
+            val item = checkAssetCompleteness(
+                localMeta = std.localMeta,
+                listing = std.assetListing,
+                isCancelled = isCancelled,
+            )
+            if (item == null) {
+                return buildReport(ResourceCheckMode.FULL, region, items, cancelled = true)
+            }
+            item
+        } catch (t: Throwable) {
+            CheckItem(
+                id = "asset_completeness",
+                title = "Full Asset Completeness",
+                status = CheckStatus.WARN,
+                message = "Failed to compare device assets: ${sanitizeErrorMessage(t)}.",
+                details = mapOf("error_type" to t.javaClass.simpleName),
+            )
         }
         items.add(completenessItem)
 
@@ -171,16 +182,18 @@ class GameResourceChecker(
             return buildReport(ResourceCheckMode.FULL, region, items, cancelled = true)
         }
 
-        val tablesSignature = computeTablesSignature(activeCodeDir)
-        val auditRes = adminAuditProvider(activeCodeDir, dataDir, tablesSignature)
         items.add(
-            CheckItem(
-                id = "admin_data_audit",
-                title = "Admin Data Audit",
-                status = auditRes.status,
-                message = auditRes.message,
-                details = auditRes.details,
-            ),
+            safeCheckItem("admin_data_audit", "Admin Data Audit") {
+                val tablesSignature = computeTablesSignature(activeCodeDir)
+                val auditRes = adminAuditProvider(activeCodeDir, dataDir, tablesSignature)
+                CheckItem(
+                    id = "admin_data_audit",
+                    title = "Admin Data Audit",
+                    status = auditRes.status,
+                    message = auditRes.message,
+                    details = auditRes.details,
+                )
+            },
         )
 
         onProgress(100, "Resource check completed.")
@@ -194,6 +207,11 @@ class GameResourceChecker(
         val cancelled: Boolean = false,
     )
 
+    private fun sanitizeErrorMessage(t: Throwable): String {
+        val raw = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+        return LogExporter.sanitizeLogText(raw).take(MAX_ERROR_MESSAGE_CHARS)
+    }
+
     private fun safeCheckItem(
         id: String,
         title: String,
@@ -206,7 +224,7 @@ class GameResourceChecker(
                 id = id,
                 title = title,
                 status = CheckStatus.WARN,
-                message = "Check failed unexpectedly: ${t.message ?: t.javaClass.simpleName}.",
+                message = "Check failed unexpectedly: ${sanitizeErrorMessage(t)}.",
                 details = mapOf("error_type" to t.javaClass.simpleName),
             )
         }
@@ -229,7 +247,7 @@ class GameResourceChecker(
                     id = "shizuku_status",
                     title = "File Access Status",
                     status = CheckStatus.WARN,
-                    message = "Failed to check file access status: ${t.message ?: t.javaClass.simpleName}.",
+                    message = "Failed to check file access status: ${sanitizeErrorMessage(t)}.",
                     details = mapOf("error_type" to t.javaClass.simpleName),
                 ),
             )
@@ -602,12 +620,31 @@ class GameResourceChecker(
         region: GameRegion,
         localMetaFile: File,
     ): Pair<CheckItem, MetaParseResult?> {
-        if (!localMetaFile.isFile || localMetaFile.length() <= 0L) {
+        if (!localMetaFile.isFile) {
             return CheckItem(
                 id = "mgrp_meta_case_duplicates",
                 title = "addres.meta Case Duplicates",
                 status = CheckStatus.WARN,
                 message = "Local mgrp_cache/${region.regionKey}/addres.meta not found; skipped duplicate scan.",
+            ) to null
+        }
+        val fileSize = localMetaFile.length()
+        if (fileSize <= 0L) {
+            return CheckItem(
+                id = "mgrp_meta_case_duplicates",
+                title = "addres.meta Case Duplicates",
+                status = CheckStatus.WARN,
+                message = "Local mgrp_cache/${region.regionKey}/addres.meta is empty (0 bytes); skipped duplicate scan.",
+                details = mapOf("size_bytes" to "0"),
+            ) to null
+        }
+        if (fileSize > MAX_LOCAL_META_SCAN_BYTES) {
+            return CheckItem(
+                id = "mgrp_meta_case_duplicates",
+                title = "addres.meta Case Duplicates",
+                status = CheckStatus.WARN,
+                message = "Local mgrp_cache/${region.regionKey}/addres.meta is too large to scan ($fileSize bytes).",
+                details = mapOf("size_bytes" to fileSize.toString()),
             ) to null
         }
         val parsed = try {
@@ -617,7 +654,8 @@ class GameResourceChecker(
                 id = "mgrp_meta_case_duplicates",
                 title = "addres.meta Case Duplicates",
                 status = CheckStatus.WARN,
-                message = "Failed to scan local addres.meta: ${t.message}",
+                message = "Failed to scan local addres.meta: ${sanitizeErrorMessage(t)}",
+                details = mapOf("error_type" to t.javaClass.simpleName),
             ) to null
         }
         val dupCount = parsed.caseDuplicates.size
@@ -671,7 +709,8 @@ class GameResourceChecker(
             )
         }
 
-        val deviceSizes = HashMap<String, Long>(listing.entries.size * 2)
+        val capacity = ((listing.entries.size.coerceAtMost(FileTreeLister.MAX_ENTRIES) * 4) / 3) + 16
+        val deviceSizes = HashMap<String, Long>(capacity)
         var partCount = 0
         for (entry in listing.entries) {
             val norm = entry.relativePath.replace('\\', '/').trimStart('/')
@@ -763,6 +802,8 @@ class GameResourceChecker(
         const val PART_EXTENSION = ".part"
         const val DATA_AUDIT_CACHE_FILE = "data_audit_latest.json"
         private const val CANCEL_CHECK_INTERVAL = 500
+        private const val MAX_LOCAL_META_SCAN_BYTES = 32L * 1024L * 1024L
+        private const val MAX_ERROR_MESSAGE_CHARS = 200
 
         // Matches CORE_DECODED_TABLES in C:\ace_work\admin_data_audit.py
         val CORE_DECODED_TABLES: List<String> = listOf(

@@ -46,9 +46,9 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
 
     override fun getTargetSha256(path: String?): String {
         if (path.isNullOrBlank()) return ""
-        val file = File(path)
-        if (!file.isFile) return ""
         return try {
+            val file = File(path)
+            if (!file.isFile) return ""
             val md = MessageDigest.getInstance("SHA-256")
             val buf = ByteArray(64 * 1024)
             BufferedInputStream(FileInputStream(file)).use { input ->
@@ -66,6 +66,7 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
 
     override fun readTargetChunk(path: String?, offset: Long, length: Int): ByteArray? {
         if (path.isNullOrBlank()) return null
+        if (length <= 0) return ByteArray(0)
         return try {
             val file = File(path)
             if (!file.isFile || offset < 0L) return null
@@ -136,28 +137,21 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
 
             val tmp = File("$path.tmp")
             val target = File(path)
-            if (!tmp.isFile) return false
-            target.parentFile?.mkdirs()
+            return try {
+                if (!tmp.isFile) return false
+                target.parentFile?.mkdirs()
 
-            if (target.exists() && !tmp.renameTo(target)) {
-                return try {
+                if (target.exists() && !tmp.renameTo(target)) {
                     tmp.copyTo(target, overwrite = true)
                     tmp.delete()
-                    true
-                } catch (_: Throwable) {
-                    false
-                }
-            }
-            if (!target.exists() && !tmp.renameTo(target)) {
-                return try {
+                } else if (!target.exists() && !tmp.renameTo(target)) {
                     tmp.copyTo(target, overwrite = true)
                     tmp.delete()
-                    true
-                } catch (_: Throwable) {
-                    false
                 }
+                true
+            } catch (_: Throwable) {
+                false
             }
-            return true
         }
     }
 
