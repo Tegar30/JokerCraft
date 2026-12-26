@@ -5,17 +5,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import dev.localbridge.launcher.data.BundleMetadata
 import dev.localbridge.launcher.data.LauncherPrefs
+import dev.localbridge.launcher.util.FileOps
 import org.json.JSONObject
-import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
-import java.security.DigestInputStream
-import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.zip.ZipInputStream
 
 data class ImportResult(
     val metadata: BundleMetadata,
@@ -60,21 +56,11 @@ class ZipBundleManager internal constructor(
         backupsDir.mkdirs()
     }
 
-    fun isActiveBundleValid(): Boolean {
-        return isValidCompleteBundleDir(activeDir)
-    }
+    fun isActiveBundleValid(): Boolean =
+        ServerBundleHelper.isValidCompleteBundleDir(activeDir)
 
-    fun hasPreviousBundle(): Boolean {
-        return isValidCompleteBundleDir(previousDir)
-    }
-
-    private fun isValidCompleteBundleDir(dir: File): Boolean {
-        val tablesDir = File(dir, "decoded_tables")
-        return File(dir, "offline_server.py").isFile &&
-            File(dir, "static").isDirectory &&
-            tablesDir.isDirectory &&
-            (tablesDir.listFiles()?.isNotEmpty() == true)
-    }
+    fun hasPreviousBundle(): Boolean =
+        ServerBundleHelper.isValidCompleteBundleDir(previousDir)
 
     fun importZipFromUri(uri: Uri): ImportResult {
         val ctx = appContext ?: throw IllegalStateException("Context is required for URI import.")
@@ -98,52 +84,8 @@ class ZipBundleManager internal constructor(
         stagingDir.deleteRecursively()
         stagingDir.mkdirs()
 
-        val md = MessageDigest.getInstance("SHA-256")
-        val extractedEntries = mutableSetOf<String>()
-
-        rawStream.use { raw ->
-            DigestInputStream(BufferedInputStream(raw), md).use { digestIn ->
-                ZipInputStream(digestIn).use { zis ->
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val entry = zis.nextEntry ?: break
-                        val normName = validateSafeZipEntryName(entry.name)
-                        if (BundledServerExtractor.isProtectedPath(normName)) {
-                            zis.closeEntry()
-                            continue
-                        }
-                        val target = File(stagingDir, normName)
-                        val canonicalStaging = stagingDir.canonicalPath
-                        val canonicalTarget = target.canonicalPath
-                        if (!canonicalTarget.startsWith(canonicalStaging + File.separator) &&
-                            canonicalTarget != canonicalStaging
-                        ) {
-                            throw SecurityException("Path traversal (Zip Slip) detected: ${entry.name}")
-                        }
-                        if (entry.isDirectory) {
-                            target.mkdirs()
-                        } else {
-                            target.parentFile?.mkdirs()
-                            FileOutputStream(target).use { out ->
-                                while (true) {
-                                    val read = zis.read(buffer)
-                                    if (read <= 0) break
-                                    out.write(buffer, 0, read)
-                                }
-                            }
-                            extractedEntries.add(normName)
-                        }
-                        zis.closeEntry()
-                    }
-                    // Drain trailing bytes so SHA-256 matches full file digest
-                    while (digestIn.read(buffer) > 0) {
-                        // consume
-                    }
-                }
-            }
-        }
-
-        if (extractedEntries.isEmpty()) {
+        val extracted = ServerBundleHelper.extractZipToStaging(rawStream, stagingDir)
+        if (extracted.extractedEntries.isEmpty()) {
             stagingDir.deleteRecursively()
             throw IllegalArgumentException("ZIP archive is empty.")
         }
@@ -159,7 +101,7 @@ class ZipBundleManager internal constructor(
             )
         }
 
-        val stagingAppVersion = parseAppVersionFromConstants(stagingDir)
+        val stagingAppVersion = ServerBundleHelper.parseAppVersionFromConstants(stagingDir)
         val minFullVersion = readLocalManifestMinFullVersion(stagingDir)
         val currentMeta = metadataStore.getBundleMetadata()
 
@@ -176,7 +118,7 @@ class ZipBundleManager internal constructor(
                 )
             }
             val installedFullVersion = currentMeta?.fullVersion?.takeIf { it.isNotBlank() }
-                ?: parseAppVersionFromConstants(activeDir)
+                ?: ServerBundleHelper.parseAppVersionFromConstants(activeDir)
             if (minFullVersion.isNotBlank() &&
                 installedFullVersion.isNotBlank() &&
                 installedFullVersion != minFullVersion
@@ -193,13 +135,19 @@ class ZipBundleManager internal constructor(
 
         val backupCreated = backupSaveIfPresent()
 
-        val hadPrevious = swapStagingIntoActiveAtomic(currentMeta)
+        val hadPrevious = ServerBundleHelper.swapStagingIntoActiveAtomic(
+            stagingDir = stagingDir,
+            activeDir = activeDir,
+            previousDir = previousDir,
+            metadataStore = metadataStore,
+            currentMeta = currentMeta,
+            clearPartialActiveAndPrevMetaOnFailure = true,
+        )
 
-        val shaHex = md.digest().joinToString("") { "%02x".format(it) }
         val meta = BundleMetadata(
             bundleType = bundleType,
             fileName = displayName,
-            sha256 = shaHex,
+            sha256 = extracted.sha256,
             installedAtEpochMs = System.currentTimeMillis(),
             appVersion = stagingAppVersion,
             fullVersion = resolvedFullVersion,
@@ -209,42 +157,6 @@ class ZipBundleManager internal constructor(
         return ImportResult(meta, backupCreated, hadPrevious)
     }
 
-    private fun swapStagingIntoActiveAtomic(currentMeta: BundleMetadata?): Boolean {
-        val hadActive = activeDir.exists()
-        if (hadActive) {
-            metadataStore.savePreviousBundleMetadata(currentMeta)
-            if (previousDir.exists()) {
-                previousDir.deleteRecursively()
-            }
-            if (!activeDir.renameTo(previousDir)) {
-                activeDir.copyRecursively(previousDir, overwrite = true)
-                activeDir.deleteRecursively()
-            }
-        }
-
-        val moved = stagingDir.renameTo(activeDir) || runCatching {
-            stagingDir.copyRecursively(activeDir, overwrite = true)
-            stagingDir.deleteRecursively()
-            true
-        }.getOrDefault(false)
-
-        if (!moved) {
-            stagingDir.deleteRecursively()
-            if (activeDir.exists()) {
-                activeDir.deleteRecursively()
-            }
-            if (hadActive && previousDir.exists()) {
-                if (!previousDir.renameTo(activeDir)) {
-                    previousDir.copyRecursively(activeDir, overwrite = true)
-                    previousDir.deleteRecursively()
-                }
-                metadataStore.savePreviousBundleMetadata(null)
-            }
-            throw IllegalStateException("Failed to move staged server bundle into active directory.")
-        }
-        return hadActive
-    }
-
     fun rollbackToPrevious(): Boolean {
         if (!hasPreviousBundle()) return false
         val failedDir = File(serverCodeRoot, "failed_tmp")
@@ -252,11 +164,7 @@ class ZipBundleManager internal constructor(
         if (activeDir.exists() && !activeDir.renameTo(failedDir)) {
             activeDir.deleteRecursively()
         }
-        val restored = previousDir.renameTo(activeDir) || run {
-            previousDir.copyRecursively(activeDir, overwrite = true)
-            previousDir.deleteRecursively()
-            true
-        }
+        val restored = FileOps.moveDirectoryAtomically(previousDir, activeDir)
         failedDir.deleteRecursively()
         if (restored) {
             val prevMeta = metadataStore.getPreviousBundleMetadata()
@@ -282,18 +190,6 @@ class ZipBundleManager internal constructor(
                     child.copyTo(dst, overwrite = false)
                 }
             }
-        }
-    }
-
-    private fun parseAppVersionFromConstants(dir: File): String {
-        val constantsFile = File(dir, "constants.py")
-        if (!constantsFile.isFile) return ""
-        return try {
-            val text = constantsFile.readText(Charsets.UTF_8)
-            val match = Regex("""APP_VERSION\s*=\s*["']([^"']+)["']""").find(text)
-            match?.groupValues?.getOrNull(1)?.trim().orEmpty()
-        } catch (_: Exception) {
-            ""
         }
     }
 
@@ -360,18 +256,6 @@ class ZipBundleManager internal constructor(
     companion object {
         private const val SAVE_BACKUP_PREFIX = "offline_save.json.bak_"
         private const val MAX_RETAINED_SAVE_BACKUPS = 5
-    }
-
-    private fun validateSafeZipEntryName(rawName: String): String {
-        val norm = rawName.replace('\\', '/').trimStart()
-        if (norm.isEmpty() || norm.startsWith("/") || norm.contains(":")) {
-            throw SecurityException("Absolute or invalid ZIP entry name: $rawName")
-        }
-        val segments = norm.split('/').filter { it.isNotEmpty() }
-        if (segments.any { it == ".." || it == "." }) {
-            throw SecurityException("Forbidden path segment in ZIP: $rawName")
-        }
-        return segments.joinToString("/")
     }
 
     private fun resolveDisplayName(uri: Uri): String? {

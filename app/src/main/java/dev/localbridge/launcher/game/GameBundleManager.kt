@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
+import dev.localbridge.launcher.util.FileOps
 import org.json.JSONObject
 import java.io.File
 
@@ -78,13 +79,7 @@ private object AndroidJsonBackupMetadataCodec : BackupMetadataCodec {
             .put("lastPatchedSha256", meta.lastPatchedSha256)
         val tmp = File(dir, ".${file.name}.tmp")
         tmp.writeText(j.toString(2), Charsets.UTF_8)
-        if (file.exists() && !tmp.renameTo(file)) {
-            tmp.copyTo(file, overwrite = true)
-            tmp.delete()
-        } else if (!file.exists() && !tmp.renameTo(file)) {
-            tmp.copyTo(file, overwrite = true)
-            tmp.delete()
-        }
+        FileOps.replaceFileAtomically(tmp, file)
     }
 }
 
@@ -326,13 +321,7 @@ class GameBundleManager internal constructor(
             )
         }
 
-        if (backupFile.exists() && !tmpCopy.renameTo(backupFile)) {
-            tmpCopy.copyTo(backupFile, overwrite = true)
-            tmpCopy.delete()
-        } else if (!backupFile.exists() && !tmpCopy.renameTo(backupFile)) {
-            tmpCopy.copyTo(backupFile, overwrite = true)
-            tmpCopy.delete()
-        }
+        FileOps.replaceFileAtomically(tmpCopy, backupFile)
 
         val (verCode, verName) = readInstalledGameVersion()
         val newMeta = GameBackupMetadata(

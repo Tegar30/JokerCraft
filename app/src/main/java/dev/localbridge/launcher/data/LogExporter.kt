@@ -3,6 +3,7 @@ package dev.localbridge.launcher.data
 import dev.localbridge.launcher.game.GameRegion
 import dev.localbridge.launcher.game.MgrpMetaSyncer
 import dev.localbridge.launcher.net.PortsStatus
+import dev.localbridge.launcher.util.FileOps
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -166,10 +167,7 @@ object LogExporter {
                 )
             }
 
-            if (!tmpZip.renameTo(outZip)) {
-                tmpZip.copyTo(outZip, overwrite = true)
-                tmpZip.delete()
-            }
+            FileOps.replaceFileAtomically(tmpZip, outZip)
         } catch (t: Throwable) {
             tmpZip.delete()
             throw t

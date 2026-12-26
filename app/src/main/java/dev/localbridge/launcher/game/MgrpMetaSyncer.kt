@@ -1,11 +1,9 @@
 package dev.localbridge.launcher.game
 
-import java.io.BufferedInputStream
+import dev.localbridge.launcher.util.FileOps
 import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.util.Locale
 
 enum class MgrpMetaSyncStatus {
@@ -32,18 +30,7 @@ interface MgrpSourceReader {
 object MgrpMetaSyncer {
     const val CHUNK_SIZE_BYTES = 256 * 1024
 
-    fun computeSha256(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        val buf = ByteArray(64 * 1024)
-        BufferedInputStream(FileInputStream(file)).use { input ->
-            while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                md.update(buf, 0, read)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
+    fun computeSha256(file: File): String = FileOps.computeSha256(file)
 
     fun sync(regionLabel: String, reader: MgrpSourceReader, destFile: File): MgrpMetaSyncResult {
         if (!reader.exists()) {
@@ -130,10 +117,7 @@ object MgrpMetaSyncer {
                 )
             }
 
-            if (!tmpFile.renameTo(destFile)) {
-                tmpFile.copyTo(destFile, overwrite = true)
-                tmpFile.delete()
-            }
+            FileOps.replaceFileAtomically(tmpFile, destFile)
 
             return MgrpMetaSyncResult(
                 status = MgrpMetaSyncStatus.COPIED,

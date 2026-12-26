@@ -15,7 +15,7 @@ enum class GameRegion(
     ASIA(
         id = GeneratedGameTargets.ASIA_ID,
         regionKey = GeneratedGameTargets.ASIA_REGION_KEY,
-        label = GeneratedGameTargets.ASIA_LABEL,
+        label = "Global",
         packageName = GeneratedGameTargets.ASIA_PACKAGE_NAME,
         bundlePath = "/sdcard/Android/data/${GeneratedGameTargets.ASIA_PACKAGE_NAME}/files/dragon2019/assets/lua/logic.unity3d",
         // Legacy path used by v0.5.1-beta: keep so existing backups remain readable.

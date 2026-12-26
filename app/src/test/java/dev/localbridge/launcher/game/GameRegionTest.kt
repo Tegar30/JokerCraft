@@ -10,7 +10,7 @@ class GameRegionTest {
     fun defaultRegionIsAsia() {
         assertEquals(GameRegion.ASIA, GameRegion.DEFAULT)
         assertEquals("com.vizta.wefly", GameRegion.DEFAULT.packageName)
-        assertEquals("Asia", GameRegion.DEFAULT.label)
+        assertEquals("Global", GameRegion.DEFAULT.label)
     }
 
     @Test

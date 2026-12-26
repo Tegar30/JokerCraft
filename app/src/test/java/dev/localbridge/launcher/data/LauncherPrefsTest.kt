@@ -1,7 +1,6 @@
 package dev.localbridge.launcher.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,6 +20,7 @@ class LauncherPrefsTest {
         private val strings = mutableMapOf<String, String>()
         private val ints = mutableMapOf<String, Int>()
         private val longs = mutableMapOf<String, Long>()
+        private val booleans = mutableMapOf<String, Boolean>()
 
         @Synchronized
         override fun getString(key: String, default: String?): String? = strings[key] ?: default
@@ -45,6 +45,14 @@ class LauncherPrefsTest {
         override fun putLong(key: String, value: Long) {
             longs[key] = value
         }
+
+        @Synchronized
+        override fun getBoolean(key: String, default: Boolean): Boolean = booleans[key] ?: default
+
+        @Synchronized
+        override fun putBoolean(key: String, value: Boolean) {
+            booleans[key] = value
+        }
     }
 
     @Test
@@ -62,23 +70,6 @@ class LauncherPrefsTest {
         val reloaded = LauncherPrefs(InMemoryPrefsStore(), configFile)
         assertEquals(pin, reloaded.getOrCreateAdminPin())
         assertEquals(pin, reloaded.readAdminPinFromFileOnly())
-    }
-
-    @Test
-    fun customManifestUrlRequiresHttpsOrBlank() {
-        val prefs = LauncherPrefs(InMemoryPrefsStore(), File(tempFolder.root, "launcher_config.json"))
-
-        assertTrue(prefs.setCustomManifestUrl("  https://example.com/manifest.json  "))
-        assertEquals("https://example.com/manifest.json", prefs.getCustomManifestUrl())
-
-        // Rejecting http:// or invalid schemes must not overwrite the existing valid URL.
-        assertFalse(prefs.setCustomManifestUrl("http://example.com/manifest.json"))
-        assertFalse(prefs.setCustomManifestUrl("ftp://example.com/manifest.json"))
-        assertEquals("https://example.com/manifest.json", prefs.getCustomManifestUrl())
-
-        // Clearing with blank string is allowed.
-        assertTrue(prefs.setCustomManifestUrl("   "))
-        assertEquals("", prefs.getCustomManifestUrl())
     }
 
     @Test
@@ -168,5 +159,18 @@ class LauncherPrefsTest {
         assertNotNull(prefs.getBundleMetadata())
         val leftoverTmps = tempFolder.root.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty()
         assertTrue("Unexpected temp files: $leftoverTmps", leftoverTmps.isEmpty())
+    }
+
+    @Test
+    fun includePreReleasesDefaultsFalseAndPersists() {
+        val store = InMemoryPrefsStore()
+        val configFile = File(tempFolder.root, "launcher_config.json")
+        val prefs = LauncherPrefs(store, configFile)
+
+        assertEquals(false, prefs.getIncludePreReleases())
+        prefs.setIncludePreReleases(true)
+        assertEquals(true, prefs.getIncludePreReleases())
+        prefs.setIncludePreReleases(false)
+        assertEquals(false, prefs.getIncludePreReleases())
     }
 }

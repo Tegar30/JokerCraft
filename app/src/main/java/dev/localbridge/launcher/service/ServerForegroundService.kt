@@ -20,6 +20,7 @@ import dev.localbridge.launcher.data.LauncherPrefs
 import dev.localbridge.launcher.game.GameResourceChecker
 import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.ui.MainActivity
+import dev.localbridge.launcher.util.FileOps
 import java.io.File
 import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
@@ -495,10 +496,7 @@ class ServerForegroundService : Service() {
             val tmp = File(dataDir, ".${GameResourceChecker.DATA_AUDIT_CACHE_FILE}.tmp")
             return try {
                 tmp.writeText(snapshotJson, Charsets.UTF_8)
-                if (!tmp.renameTo(target)) {
-                    tmp.copyTo(target, overwrite = true)
-                    tmp.delete()
-                }
+                FileOps.replaceFileAtomically(tmp, target)
                 true
             } catch (t: Throwable) {
                 runCatching { tmp.delete() }
@@ -540,10 +538,7 @@ class ServerForegroundService : Service() {
                         tmp.outputStream().use { out ->
                             out.write(tailBytes, trimmedOffset, tailBytes.size - trimmedOffset)
                         }
-                        if (!tmp.renameTo(logFile)) {
-                            tmp.copyTo(logFile, overwrite = true)
-                            tmp.delete()
-                        }
+                        FileOps.replaceFileAtomically(tmp, logFile)
                     } catch (t: Throwable) {
                         runCatching { tmp.delete() }
                         throw t

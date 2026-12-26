@@ -7,6 +7,7 @@ import dev.localbridge.launcher.update.SimpleJson
 import dev.localbridge.launcher.update.optLong
 import dev.localbridge.launcher.update.optObject
 import dev.localbridge.launcher.update.optString
+import dev.localbridge.launcher.util.FileOps
 import java.io.File
 import java.security.SecureRandom
 import java.util.Locale
@@ -28,6 +29,8 @@ internal interface KeyValuePrefsStore {
     fun putInt(key: String, value: Int)
     fun getLong(key: String, default: Long): Long
     fun putLong(key: String, value: Long)
+    fun getBoolean(key: String, default: Boolean): Boolean
+    fun putBoolean(key: String, value: Boolean)
 }
 
 private class AndroidSharedPrefsStore(
@@ -39,6 +42,8 @@ private class AndroidSharedPrefsStore(
     override fun putInt(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
     override fun getLong(key: String, default: Long): Long = prefs.getLong(key, default)
     override fun putLong(key: String, value: Long) = prefs.edit().putLong(key, value).apply()
+    override fun getBoolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
+    override fun putBoolean(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 }
 
 class LauncherPrefs internal constructor(
@@ -183,17 +188,6 @@ class LauncherPrefs internal constructor(
         )
     }
 
-    fun getCustomManifestUrl(): String = prefs.getString(KEY_MANIFEST_URL, "") ?: ""
-
-    fun setCustomManifestUrl(rawUrl: String): Boolean {
-        val trimmed = rawUrl.trim()
-        if (trimmed.isNotEmpty() && !trimmed.startsWith("https://", ignoreCase = true)) {
-            return false
-        }
-        prefs.putString(KEY_MANIFEST_URL, trimmed)
-        return true
-    }
-
     fun getGameRegion(): GameRegion = GameRegion.fromId(prefs.getString(KEY_GAME_REGION, null))
 
     fun setGameRegion(region: GameRegion) {
@@ -210,6 +204,12 @@ class LauncherPrefs internal constructor(
 
     fun setLastUpdateCheckEpochMs(epochMs: Long) {
         prefs.putLong(KEY_LAST_UPDATE_CHECK_MS, epochMs)
+    }
+
+    fun getIncludePreReleases(): Boolean = prefs.getBoolean(KEY_INCLUDE_PRE_RELEASES, false)
+
+    fun setIncludePreReleases(enabled: Boolean) {
+        prefs.putBoolean(KEY_INCLUDE_PRE_RELEASES, enabled)
     }
 
     private fun isValidPin(pin: String): Boolean =
@@ -233,10 +233,7 @@ class LauncherPrefs internal constructor(
         val tmp = File.createTempFile(".${configFile.name}.", ".tmp", parent)
         try {
             tmp.writeText(encodeJsonObject(obj, indent = 0), Charsets.UTF_8)
-            if (!tmp.renameTo(configFile)) {
-                tmp.copyTo(configFile, overwrite = true)
-                tmp.delete()
-            }
+            FileOps.replaceFileAtomically(tmp, configFile)
         } catch (t: Throwable) {
             runCatching { tmp.delete() }
             throw t
@@ -301,9 +298,9 @@ class LauncherPrefs internal constructor(
         private const val KEY_ADMIN_PIN = "admin_pin"
         private const val KEY_BUNDLE_META = "bundle_meta"
         private const val KEY_PREV_BUNDLE_META = "prev_bundle_meta"
-        private const val KEY_MANIFEST_URL = "custom_manifest_url"
         private const val KEY_GAME_REGION = "game_region"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_epoch_ms"
+        private const val KEY_INCLUDE_PRE_RELEASES = "include_pre_releases"
     }
 }

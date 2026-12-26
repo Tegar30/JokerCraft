@@ -5,11 +5,9 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
-import java.io.BufferedInputStream
+import dev.localbridge.launcher.util.FileOps
 import java.io.File
-import java.io.FileInputStream
 import java.io.RandomAccessFile
-import java.security.MessageDigest
 
 class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
 
@@ -52,7 +50,7 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
             TargetFileInfo(
                 exists = true,
                 sizeBytes = file.length(),
-                sha256 = computeSha256(file),
+                sha256 = FileOps.computeSha256(file),
             )
         } catch (t: Throwable) {
             TargetFileInfo(
@@ -83,13 +81,7 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
             destFile.parentFile?.mkdirs()
             val tmp = File(destFile.parentFile, "${destFile.name}.tmp")
             src.copyTo(tmp, overwrite = true)
-            if (destFile.exists() && !tmp.renameTo(destFile)) {
-                tmp.copyTo(destFile, overwrite = true)
-                tmp.delete()
-            } else if (!destFile.exists() && !tmp.renameTo(destFile)) {
-                tmp.copyTo(destFile, overwrite = true)
-                tmp.delete()
-            }
+            FileOps.replaceFileAtomically(tmp, destFile)
             BackendOpResult(true, "Backup copied (${src.length()} bytes).")
         } catch (t: Throwable) {
             BackendOpResult(false, "Failed to back up file: ${t.message}")
@@ -191,7 +183,7 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
             TargetFileInfo(
                 exists = true,
                 sizeBytes = file.length(),
-                sha256 = computeSha256(file),
+                sha256 = FileOps.computeSha256(file),
             )
         } catch (t: Throwable) {
             TargetFileInfo(
@@ -229,29 +221,10 @@ class LegacyStorageBundleBackend(context: Context) : BundleAccessBackend {
             target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, "${target.name}.tmp")
             sourceFile.copyTo(tmp, overwrite = true)
-            if (target.exists() && !tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            } else if (!target.exists() && !tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
+            FileOps.replaceFileAtomically(tmp, target)
             BackendOpResult(true, "Completed $label.")
         } catch (t: Throwable) {
             BackendOpResult(false, "Failed while $label: ${t.message}")
         }
-    }
-
-    private fun computeSha256(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        val buf = ByteArray(64 * 1024)
-        BufferedInputStream(FileInputStream(file)).use { input ->
-            while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                md.update(buf, 0, read)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
     }
 }

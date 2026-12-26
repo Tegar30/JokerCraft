@@ -18,14 +18,13 @@ class UpdateManagerTest {
 
     private class FakePrefsStore(
         var lastCheckMs: Long = 0L,
-        var customUrl: String = "",
+        var includePreReleasesFlag: Boolean = false,
     ) : UpdatePrefsStore {
         override fun getLastUpdateCheckEpochMs(): Long = lastCheckMs
         override fun setLastUpdateCheckEpochMs(epochMs: Long) {
             lastCheckMs = epochMs
         }
-
-        override fun getCustomManifestUrl(): String = customUrl
+        override fun getIncludePreReleases(): Boolean = includePreReleasesFlag
     }
 
     private class FakeNetwork(var online: Boolean = true) : NetworkStateProvider {
@@ -37,15 +36,18 @@ class UpdateManagerTest {
         var fetchError: Throwable? = null,
         var payload: ByteArray = ByteArray(0),
         var cancelDuringDownload: Boolean = false,
+        var responsesByUrl: Map<String, String> = emptyMap(),
     ) : UpdateHttpClient {
         var fetchCalls = 0
+        var fetchedUrls = mutableListOf<String>()
         var lastConnectTimeout = 0
 
         override fun fetchText(url: String, connectTimeoutMs: Int, readTimeoutMs: Int): String {
             fetchCalls++
+            fetchedUrls.add(url)
             lastConnectTimeout = connectTimeoutMs
             fetchError?.let { throw it }
-            return manifestJson
+            return responsesByUrl[url] ?: manifestJson
         }
 
         override fun downloadToFile(
@@ -263,5 +265,183 @@ class UpdateManagerTest {
         val cancelled = cancelManager.downloadAndVerify("https://example.com/app.apk", "cancel.apk", goodSha)
         assertEquals(DownloadOutcome.Cancelled, cancelled)
         assertFalse(File(cancelManager.updatesTempDir, "cancel.apk.tmp").exists())
+    }
+
+    @Test
+    fun resolveManifestUrlAlwaysUsesOfficialDefault() {
+        val manager = UpdateManager(tempFolder.root, FakePrefsStore(), FakeNetwork(true), FakeHttp())
+        assertEquals(UpdateManager.DEFAULT_MANIFEST_URL, manager.resolveManifestUrl())
+    }
+
+    @Test
+    fun stableModeUsesLatestManifestUrlWithoutCallingReleasesApi() {
+        val http = FakeHttp(manifestJson = manifestWithApk(serverVer = "0.5.4", minFullVer = "0.5.4", apkCode = 5, apkVer = "0.5.4"))
+        val prefs = FakePrefsStore(includePreReleasesFlag = false)
+        val manager = UpdateManager(tempFolder.root, prefs, FakeNetwork(true), http)
+
+        val result = manager.checkForUpdates(
+            manual = true,
+            currentApkVersionCode = 5,
+            currentApkVersionName = "0.5.4",
+            currentServerVersion = "0.5.4",
+            currentFullVersion = "0.5.4",
+            hasValidActiveBundle = true,
+        )
+        assertTrue(result is UpdateCheckResult.UpToDate)
+        assertEquals(listOf(UpdateManager.DEFAULT_MANIFEST_URL), http.fetchedUrls)
+    }
+
+    @Test
+    fun preReleaseModeSelectsLatestNonDraftWithManifestAsset() {
+        val dev2ManifestUrl =
+            "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.5-dev.2/manifest.json"
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v0.5.5-dev.9",
+                "draft": true,
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "manifest.json",
+                    "browser_download_url": "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.5-dev.9/manifest.json"
+                  }
+                ]
+              },
+              {
+                "tag_name": "v0.5.5-dev.3",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "Jokercraft-0.5.5-dev.3.apk",
+                    "browser_download_url": "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.5-dev.3/Jokercraft-0.5.5-dev.3.apk"
+                  }
+                ]
+              },
+              {
+                "tag_name": "v0.5.5-dev.1",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "manifest.json",
+                    "browser_download_url": "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.5-dev.1/manifest.json"
+                  }
+                ]
+              },
+              {
+                "tag_name": "v0.5.5-dev.2",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "manifest.json",
+                    "browser_download_url": "$dev2ManifestUrl"
+                  }
+                ]
+              },
+              {
+                "tag_name": "v0.5.4",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "manifest.json",
+                    "browser_download_url": "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.4/manifest.json"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val http = FakeHttp(
+            responsesByUrl = mapOf(
+                UpdateManager.RELEASES_API_URL to releasesJson,
+                dev2ManifestUrl to manifestWithApk(
+                    serverVer = "0.5.5-dev.2",
+                    minFullVer = "0.5.5-dev.1",
+                    apkCode = 7,
+                    apkVer = "0.5.5-dev.2",
+                ),
+            ),
+        )
+        val prefs = FakePrefsStore(includePreReleasesFlag = true)
+        val manager = UpdateManager(tempFolder.root, prefs, FakeNetwork(true), http)
+
+        assertEquals(UpdateManager.RELEASES_API_URL, manager.resolveManifestUrl())
+        val result = manager.checkForUpdates(
+            manual = true,
+            currentApkVersionCode = 6,
+            currentApkVersionName = "0.5.5-dev.1",
+            currentServerVersion = "0.5.5-dev.1",
+            currentFullVersion = "0.5.5-dev.1",
+            hasValidActiveBundle = true,
+        )
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        val plan = (result as UpdateCheckResult.UpdateAvailable).plan
+        assertEquals(dev2ManifestUrl, plan.manifestUrl)
+        assertTrue(plan.hasApkUpdate)
+        assertTrue(plan.hasServerUpdate)
+        assertEquals("code_only", plan.serverChannelName)
+        assertEquals(
+            "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.5-dev.2/ace_server_code_0.5.5-dev.2.zip",
+            plan.serverDownloadUrl,
+        )
+        assertEquals(listOf(UpdateManager.RELEASES_API_URL, dev2ManifestUrl), http.fetchedUrls)
+    }
+
+    @Test
+    fun preReleaseModePrefersStableOverPrereleaseOfSameCoreVersion() {
+        val stableUrl =
+            "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.5/manifest.json"
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v0.5.5-dev.2",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "manifest.json",
+                    "browser_download_url": "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.5-dev.2/manifest.json"
+                  }
+                ]
+              },
+              {
+                "tag_name": "v0.5.5",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "manifest.json",
+                    "browser_download_url": "$stableUrl"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        assertEquals(stableUrl, UpdateManager.selectLatestManifestUrlFromReleases(releasesJson))
+
+        val draftOnlyJson = """
+            [
+              {
+                "tag_name": "v0.5.5-dev.1",
+                "draft": true,
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "manifest.json",
+                    "browser_download_url": "https://example.com/manifest.json"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        assertNull(UpdateManager.selectLatestManifestUrlFromReleases(draftOnlyJson))
+        val http = FakeHttp(responsesByUrl = mapOf(UpdateManager.RELEASES_API_URL to draftOnlyJson))
+        val manager = UpdateManager(tempFolder.root, FakePrefsStore(includePreReleasesFlag = true), FakeNetwork(true), http)
+        assertTrue(manager.checkForUpdates(true, 6, "0.5.5-dev.1", "0.5.5-dev.1", "0.5.5-dev.1", true) is UpdateCheckResult.Error)
+        assertEquals(UpdateCheckResult.SkippedOffline, manager.checkForUpdates(false, 6, "0.5.5-dev.1", "0.5.5-dev.1", "0.5.5-dev.1", true))
     }
 }

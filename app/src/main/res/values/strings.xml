@@ -18,23 +18,21 @@
     <!-- Quick Setup Card -->
     <string name="setup_title">Setup</string>
     <string name="setup_ready_summary">Game is ready for offline play</string>
-    <string name="setup_sub_ready">All 3 setup steps complete · Tap to manage</string>
+    <string name="setup_sub_ready">All 2 setup steps complete · Tap to manage</string>
     <string name="setup_manage">Manage</string>
     <string name="setup_hide">Hide</string>
     <string name="setup_badge_ready">Ready</string>
-    <string name="setup_badge_steps">%1$d / 3</string>
+    <string name="setup_badge_steps">%1$d / 2</string>
     <string name="cd_toggle_setup">Expand or collapse setup steps</string>
-    <string name="setup_step1_title">1. Server Package</string>
-    <string name="setup_step2_title">2. File Access Permission</string>
-    <string name="setup_step3_title">3. Offline Game Mode</string>
+    <string name="setup_step2_title">1. File Access Permission</string>
+    <string name="setup_step3_title">2. Offline Game Mode</string>
     <string name="setup_file_access_label">File Access</string>
     <string name="setup_game_mode_label">Game Mode</string>
     <string name="setup_region_label">Region</string>
-    <string name="region_asia">Asia</string>
+    <string name="region_asia">Global</string>
     <string name="region_us">US</string>
 
     <!-- Bundle & Setup Buttons -->
-    <string name="btn_import_zip">Import Server Package (ZIP)</string>
     <string name="btn_grant_permission">Grant Permission</string>
     <string name="btn_grant_shizuku">Grant Shizuku Access</string>
     <string name="btn_grant_storage">Grant Storage Access</string>
@@ -72,6 +70,8 @@
     <string name="tools_sub_resources">Fix issues if the game won\'t start</string>
     <string name="tools_sub_export">Safe log export without your PIN</string>
     <string name="tools_sub_updates">Check GitHub Releases for new versions</string>
+    <string name="label_include_prereleases">Include Pre-releases</string>
+    <string name="tools_sub_prereleases">Receive dev/test builds before stable release</string>
     <string name="update_badge_new">New</string>
     <string name="update_dialog_title">Update Available</string>
     <string name="update_btn_apk">Update APK</string>
@@ -107,15 +107,6 @@
     <string name="resource_check_report_copied">Sanitized report copied</string>
     <string name="resource_check_audit_missing_bundle">Admin data audit unavailable: active server bundle is older (e.g. v0.5.2) without admin_data_audit.py.</string>
     <string name="resource_check_audit_pending_server">Admin data audit pending for %1$s: start or restart the offline server to generate data_audit_latest.json.</string>
-
-    <!-- OTA Card -->
-    <string name="ota_card_title">Online Updates</string>
-    <string name="ota_disabled">Off</string>
-    <string name="ota_configured">Active</string>
-    <string name="hint_manifest_url">Update Manifest URL</string>
-    <string name="helper_manifest_url">HTTPS address (https://…)</string>
-    <string name="btn_save_ota">Save Update Settings</string>
-    <string name="cd_toggle_ota">Expand or collapse online update settings</string>
 
     <!-- Dialogs -->
     <string name="dialog_logs_title">Server Logs</string>

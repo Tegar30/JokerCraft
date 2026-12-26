@@ -12,6 +12,13 @@ internal object SimpleJson {
             ?: throw IllegalArgumentException("Expected JSON object at root")
     }
 
+    fun parseArray(raw: String): List<Any?> {
+        val value = Parser(raw).parse()
+        @Suppress("UNCHECKED_CAST")
+        return value as? List<Any?>
+            ?: throw IllegalArgumentException("Expected JSON array at root")
+    }
+
     private class Parser(private val src: String) {
         private var pos = 0
 
@@ -202,6 +209,25 @@ internal fun Map<String, Any?>.optLong(key: String, default: Long = 0L): Long {
 internal fun Map<String, Any?>.optInt(key: String, default: Int = 0): Int =
     optLong(key, default.toLong()).toInt()
 
+internal fun Map<String, Any?>.optBoolean(key: String, default: Boolean = false): Boolean {
+    val v = this[key] ?: return default
+    return when (v) {
+        is Boolean -> v
+        is String -> v.trim().lowercase().let {
+            when (it) {
+                "true" -> true
+                "false" -> false
+                else -> default
+            }
+        }
+        else -> default
+    }
+}
+
 @Suppress("UNCHECKED_CAST")
 internal fun Map<String, Any?>.optObject(key: String): Map<String, Any?>? =
     this[key] as? Map<String, Any?>
+
+@Suppress("UNCHECKED_CAST")
+internal fun Map<String, Any?>.optArray(key: String): List<Any?>? =
+    this[key] as? List<Any?>

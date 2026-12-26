@@ -7,13 +7,8 @@ import dev.localbridge.launcher.update.SimpleJson
 import dev.localbridge.launcher.update.VersionComparator
 import dev.localbridge.launcher.update.optLong
 import dev.localbridge.launcher.update.optString
-import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
-import java.security.DigestInputStream
-import java.security.MessageDigest
-import java.util.zip.ZipInputStream
 
 data class BundledServerMeta(
     val appVersion: String,
@@ -104,10 +99,10 @@ class BundledServerExtractor internal constructor(
                 )
             }
 
-            val localValid = isValidCompleteBundleDir(activeDir)
+            val localValid = ServerBundleHelper.isValidCompleteBundleDir(activeDir)
             val currentMeta = metadataStore.getBundleMetadata()
             val localVersion = currentMeta?.appVersion?.takeIf { it.isNotBlank() }
-                ?: parseAppVersionFromConstants(activeDir)
+                ?: ServerBundleHelper.parseAppVersionFromConstants(activeDir)
 
             val extractReason = when {
                 !localValid -> BundledExtractStatus.INITIAL_INSTALL
@@ -182,57 +177,12 @@ class BundledServerExtractor internal constructor(
         stagingDir.deleteRecursively()
         stagingDir.mkdirs()
 
-        val md = MessageDigest.getInstance("SHA-256")
-        var extractedCount = 0
-
-        rawStream.use { raw ->
-            DigestInputStream(BufferedInputStream(raw), md).use { digestIn ->
-                ZipInputStream(digestIn).use { zis ->
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val entry = zis.nextEntry ?: break
-                        val normName = validateSafeZipEntryName(entry.name)
-                        if (isProtectedPath(normName)) {
-                            // Never overwrite user data, saves, PIN, or MGRP cache from a bundle.
-                            zis.closeEntry()
-                            continue
-                        }
-                        val target = File(stagingDir, normName)
-                        val canonicalStaging = stagingDir.canonicalPath
-                        val canonicalTarget = target.canonicalPath
-                        if (!canonicalTarget.startsWith(canonicalStaging + File.separator) &&
-                            canonicalTarget != canonicalStaging
-                        ) {
-                            throw SecurityException("Path traversal (Zip Slip) detected: ${entry.name}")
-                        }
-                        if (entry.isDirectory) {
-                            target.mkdirs()
-                        } else {
-                            target.parentFile?.mkdirs()
-                            FileOutputStream(target).use { out ->
-                                while (true) {
-                                    val read = zis.read(buffer)
-                                    if (read <= 0) break
-                                    out.write(buffer, 0, read)
-                                }
-                            }
-                            extractedCount++
-                        }
-                        zis.closeEntry()
-                    }
-                    // Drain trailing bytes so SHA-256 covers the entire asset stream.
-                    while (digestIn.read(buffer) > 0) {
-                        // consume
-                    }
-                }
-            }
-        }
-
-        if (extractedCount == 0) {
+        val extracted = ServerBundleHelper.extractZipToStaging(rawStream, stagingDir)
+        if (extracted.extractedEntries.isEmpty()) {
             throw IllegalStateException("Bundled server archive is empty.")
         }
 
-        val actualSha = md.digest().joinToString("") { "%02x".format(it) }
+        val actualSha = extracted.sha256
         val expectedSha = bundledMeta.sha256.trim().lowercase()
         if (expectedSha.isNotEmpty() && actualSha != expectedSha) {
             throw SecurityException(
@@ -240,18 +190,24 @@ class BundledServerExtractor internal constructor(
             )
         }
 
-        if (!isValidCompleteBundleDir(stagingDir)) {
+        if (!ServerBundleHelper.isValidCompleteBundleDir(stagingDir)) {
             throw IllegalStateException(
                 "Bundled server archive is incomplete (requires offline_server.py, static/, decoded_tables/).",
             )
         }
 
         val resolvedAppVersion = bundledMeta.appVersion.ifBlank {
-            parseAppVersionFromConstants(stagingDir)
+            ServerBundleHelper.parseAppVersionFromConstants(stagingDir)
         }
         val resolvedFullVersion = bundledMeta.fullVersion.ifBlank { resolvedAppVersion }
 
-        swapStagingIntoActiveAtomic(currentMeta)
+        ServerBundleHelper.swapStagingIntoActiveAtomic(
+            stagingDir = stagingDir,
+            activeDir = activeDir,
+            previousDir = previousDir,
+            metadataStore = metadataStore,
+            currentMeta = currentMeta,
+        )
 
         val installedMeta = BundleMetadata(
             bundleType = "full",
@@ -266,73 +222,6 @@ class BundledServerExtractor internal constructor(
         return installedMeta
     }
 
-    private fun swapStagingIntoActiveAtomic(currentMeta: BundleMetadata?) {
-        val hadActive = activeDir.exists()
-        if (hadActive) {
-            metadataStore.savePreviousBundleMetadata(currentMeta)
-            if (previousDir.exists()) {
-                previousDir.deleteRecursively()
-            }
-            if (!activeDir.renameTo(previousDir)) {
-                activeDir.copyRecursively(previousDir, overwrite = true)
-                activeDir.deleteRecursively()
-            }
-        }
-
-        val moved = stagingDir.renameTo(activeDir) || runCatching {
-            stagingDir.copyRecursively(activeDir, overwrite = true)
-            stagingDir.deleteRecursively()
-            true
-        }.getOrDefault(false)
-
-        if (!moved) {
-            stagingDir.deleteRecursively()
-            if (hadActive && previousDir.exists() && !activeDir.exists()) {
-                if (!previousDir.renameTo(activeDir)) {
-                    previousDir.copyRecursively(activeDir, overwrite = true)
-                    previousDir.deleteRecursively()
-                }
-            }
-            throw IllegalStateException("Failed to move staged server bundle into active directory.")
-        }
-    }
-
-    private fun isValidCompleteBundleDir(dir: File): Boolean {
-        val tablesDir = File(dir, "decoded_tables")
-        return File(dir, "offline_server.py").isFile &&
-            File(dir, "static").isDirectory &&
-            tablesDir.isDirectory &&
-            (tablesDir.listFiles()?.isNotEmpty() == true)
-    }
-
-    private fun parseAppVersionFromConstants(dir: File): String {
-        val constantsFile = File(dir, "constants.py")
-        if (!constantsFile.isFile) return ""
-        return try {
-            val text = constantsFile.readText(Charsets.UTF_8)
-            Regex("""APP_VERSION\s*=\s*["']([^"']+)["']""")
-                .find(text)
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.trim()
-                .orEmpty()
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    private fun validateSafeZipEntryName(rawName: String): String {
-        val norm = rawName.replace('\\', '/').trimStart()
-        if (norm.isEmpty() || norm.startsWith("/") || norm.contains(":")) {
-            throw SecurityException("Absolute or invalid ZIP entry name: $rawName")
-        }
-        val segments = norm.split('/').filter { it.isNotEmpty() }
-        if (segments.any { it == ".." || it == "." }) {
-            throw SecurityException("Forbidden path segment in ZIP: $rawName")
-        }
-        return segments.joinToString("/")
-    }
-
     companion object {
         const val ASSET_DIR = "server"
         const val BUNDLED_FILE_NAME = "ace_server_full.zip"
@@ -341,21 +230,8 @@ class BundledServerExtractor internal constructor(
 
         private val EXTRACT_LOCK = Any()
 
-        private val PROTECTED_PREFIXES = listOf("user_data/", "mgrp_cache/")
-        private val PROTECTED_NAMES = setOf(
-            "user_data",
-            "mgrp_cache",
-            "offline_save.json",
-            "profile_state.json",
-            "fresh_profile_state.json",
-            "admin_pin.json",
-        )
-
-        internal fun isProtectedPath(normPath: String): Boolean {
-            val lower = normPath.lowercase()
-            if (lower in PROTECTED_NAMES) return true
-            return PROTECTED_PREFIXES.any { lower.startsWith(it) }
-        }
+        internal fun isProtectedPath(normPath: String): Boolean =
+            ServerBundleHelper.isProtectedPath(normPath)
 
         internal fun parseBundledMeta(rawJson: String): BundledServerMeta {
             val obj = SimpleJson.parseObject(rawJson)

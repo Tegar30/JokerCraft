@@ -1,13 +1,11 @@
 package dev.localbridge.launcher.game
 
 import android.content.Context
-import java.io.BufferedInputStream
+import dev.localbridge.launcher.util.FileOps
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
-import java.security.MessageDigest
 
 data class PatchResult(
     val ok: Boolean,
@@ -130,16 +128,5 @@ object LocalBundlePatcher {
         )
     }
 
-    fun computeSha256(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        val buf = ByteArray(64 * 1024)
-        BufferedInputStream(FileInputStream(file)).use { input ->
-            while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                md.update(buf, 0, read)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
+    fun computeSha256(file: File): String = FileOps.computeSha256(file)
 }

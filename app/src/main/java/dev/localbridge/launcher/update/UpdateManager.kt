@@ -6,13 +6,13 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
 import dev.localbridge.launcher.data.LauncherPrefs
+import dev.localbridge.launcher.util.FileOps
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class ChannelArtifact(
@@ -86,7 +86,7 @@ sealed class DownloadOutcome {
 internal interface UpdatePrefsStore {
     fun getLastUpdateCheckEpochMs(): Long
     fun setLastUpdateCheckEpochMs(epochMs: Long)
-    fun getCustomManifestUrl(): String
+    fun getIncludePreReleases(): Boolean = false
 }
 
 internal interface NetworkStateProvider {
@@ -118,7 +118,7 @@ class UpdateManager internal constructor(
             override fun getLastUpdateCheckEpochMs(): Long = prefs.getLastUpdateCheckEpochMs()
             override fun setLastUpdateCheckEpochMs(epochMs: Long) =
                 prefs.setLastUpdateCheckEpochMs(epochMs)
-            override fun getCustomManifestUrl(): String = prefs.getCustomManifestUrl()
+            override fun getIncludePreReleases(): Boolean = prefs.getIncludePreReleases()
         },
         networkState = AndroidNetworkStateProvider(context.applicationContext),
         httpClient = HttpsUpdateHttpClient(),
@@ -126,10 +126,8 @@ class UpdateManager internal constructor(
 
     val updatesTempDir: File get() = File(cacheDir, UPDATES_DIR_NAME)
 
-    fun resolveManifestUrl(): String {
-        val custom = prefsStore.getCustomManifestUrl().trim()
-        return if (custom.startsWith("https://", ignoreCase = true)) custom else DEFAULT_MANIFEST_URL
-    }
+    fun resolveManifestUrl(): String =
+        if (prefsStore.getIncludePreReleases()) RELEASES_API_URL else DEFAULT_MANIFEST_URL
 
     fun checkForUpdates(
         manual: Boolean,
@@ -148,9 +146,39 @@ class UpdateManager internal constructor(
             return if (manual) UpdateCheckResult.Offline else UpdateCheckResult.SkippedOffline
         }
 
-        val manifestUrl = resolveManifestUrl()
         val connectTimeout = if (manual) MANUAL_CONNECT_TIMEOUT_MS else AUTO_CONNECT_TIMEOUT_MS
         val readTimeout = if (manual) MANUAL_READ_TIMEOUT_MS else AUTO_READ_TIMEOUT_MS
+
+        val manifestUrl = if (prefsStore.getIncludePreReleases()) {
+            val releasesJson = try {
+                httpClient.fetchText(RELEASES_API_URL, connectTimeout, readTimeout)
+            } catch (t: Throwable) {
+                return if (manual) {
+                    UpdateCheckResult.Error("Failed to check pre-releases: ${t.message ?: "network error"}")
+                } else {
+                    UpdateCheckResult.SkippedOffline
+                }
+            }
+            val selected = try {
+                selectLatestManifestUrlFromReleases(releasesJson)
+            } catch (t: Throwable) {
+                return if (manual) {
+                    UpdateCheckResult.Error("Invalid releases response: ${t.message}")
+                } else {
+                    UpdateCheckResult.SkippedOffline
+                }
+            }
+            if (selected.isNullOrBlank()) {
+                return if (manual) {
+                    UpdateCheckResult.Error("No release with manifest.json found.")
+                } else {
+                    UpdateCheckResult.SkippedOffline
+                }
+            }
+            selected
+        } else {
+            DEFAULT_MANIFEST_URL
+        }
 
         val rawJson = try {
             httpClient.fetchText(manifestUrl, connectTimeout, readTimeout)
@@ -244,12 +272,8 @@ class UpdateManager internal constructor(
             if (finalFile.exists()) {
                 finalFile.delete()
             }
-            val moved = tmpFile.renameTo(finalFile) || run {
-                tmpFile.copyTo(finalFile, overwrite = true)
-                tmpFile.delete()
-                true
-            }
-            if (!moved || !finalFile.isFile) {
+            FileOps.replaceFileAtomically(tmpFile, finalFile)
+            if (!finalFile.isFile) {
                 tmpFile.delete()
                 return DownloadOutcome.Error("Failed to finalize downloaded update file.")
             }
@@ -390,6 +414,8 @@ class UpdateManager internal constructor(
     companion object {
         const val DEFAULT_MANIFEST_URL =
             "https://github.com/Tegar30/JokerCraft/releases/latest/download/manifest.json"
+        const val RELEASES_API_URL =
+            "https://api.github.com/repos/Tegar30/JokerCraft/releases?per_page=10"
         const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
         const val AUTO_CONNECT_TIMEOUT_MS = 4_000
         const val AUTO_READ_TIMEOUT_MS = 4_000
@@ -521,6 +547,37 @@ class UpdateManager internal constructor(
             )
         }
 
+        fun selectLatestManifestUrlFromReleases(rawJson: String): String? {
+            val releases = SimpleJson.parseArray(rawJson)
+            var bestVersion: String? = null
+            var bestUrl: String? = null
+            for (item in releases) {
+                @Suppress("UNCHECKED_CAST")
+                val release = item as? Map<String, Any?> ?: continue
+                if (release.optBoolean("draft", false)) continue
+                val version = release.optString("tag_name").trim()
+                    .ifEmpty { release.optString("name").trim() }
+                if (version.isEmpty()) continue
+                val assets = release.optArray("assets") ?: continue
+                val manifestUrl = assets.firstNotNullOfOrNull { assetItem ->
+                    @Suppress("UNCHECKED_CAST")
+                    val asset = assetItem as? Map<String, Any?> ?: return@firstNotNullOfOrNull null
+                    val name = asset.optString("name").trim()
+                    val url = asset.optString("browser_download_url").trim()
+                    if (name == "manifest.json" && url.startsWith("https://", ignoreCase = true)) {
+                        url
+                    } else {
+                        null
+                    }
+                } ?: continue
+                if (bestVersion == null || VersionComparator.compare(version, bestVersion) > 0) {
+                    bestVersion = version
+                    bestUrl = manifestUrl
+                }
+            }
+            return bestUrl
+        }
+
         fun resolveArtifactUrl(manifestUrl: String, explicitUrl: String, filename: String): String {
             val trimmedExplicit = explicitUrl.trim()
             if (trimmedExplicit.isNotEmpty()) return trimmedExplicit
@@ -528,18 +585,7 @@ class UpdateManager internal constructor(
             return "$cleanBase/$filename"
         }
 
-        fun computeSha256(file: File): String {
-            val md = MessageDigest.getInstance("SHA-256")
-            FileInputStream(file).use { input ->
-                val buffer = ByteArray(16 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    md.update(buffer, 0, read)
-                }
-            }
-            return md.digest().joinToString("") { "%02x".format(it) }
-        }
+        fun computeSha256(file: File): String = FileOps.computeSha256(file)
 
         fun sanitizeFileName(raw: String): String {
             val base = raw.replace('\\', '/').substringAfterLast('/').trim()
