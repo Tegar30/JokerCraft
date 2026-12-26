@@ -2,13 +2,9 @@ name: Build Launcher APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main, master ]
-    tags:
-      - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -124,47 +120,3 @@ jobs:
           name: local-server-launcher-apk
           path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
-
-      - name: Publish GitHub Release
-        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !startsWith(github.ref_name, 'patch-assets-') && steps.sign_check.outputs.has_release == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          APK_PATH="app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK_PATH" ]; then
-            APK_PATH=$(find app/build/outputs/apk/release -maxdepth 2 -type f -name '*.apk' | head -n 1 || true)
-          fi
-          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
-            echo "ERROR: Release APK not found in app/build/outputs/apk/release/"
-            exit 1
-          fi
-
-          OUT_DIR="$RUNNER_TEMP/release_assets"
-          ASSET_NAME="JokerCraft-Launcher-${TAG}.apk"
-          mkdir -p "$OUT_DIR"
-          cp "$APK_PATH" "$OUT_DIR/$ASSET_NAME"
-          (cd "$OUT_DIR" && sha256sum "$ASSET_NAME" > SHA256SUMS.txt)
-
-          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "Updating existing release $TAG..."
-            gh release upload "$TAG" \
-              "$OUT_DIR/$ASSET_NAME" \
-              "$OUT_DIR/SHA256SUMS.txt" \
-              --repo "${{ github.repository }}" \
-              --clobber
-          else
-            PRERELEASE_FLAG=""
-            if echo "$TAG" | grep -qiE '(alpha|beta|rc)'; then
-              PRERELEASE_FLAG="--prerelease"
-            fi
-            echo "Creating release $TAG..."
-            gh release create "$TAG" \
-              "$OUT_DIR/$ASSET_NAME" \
-              "$OUT_DIR/SHA256SUMS.txt" \
-              --repo "${{ github.repository }}" \
-              --title "JokerCraft Launcher $TAG" \
-              --generate-notes \
-              $PRERELEASE_FLAG
-          fi

@@ -76,7 +76,10 @@
     <string name="update_dialog_title">Update Available</string>
     <string name="update_btn_apk">Update APK</string>
     <string name="update_btn_server">Update Server</string>
+    <string name="update_btn_update">Update</string>
     <string name="update_btn_later">Later</string>
+    <string name="update_apk_includes_server_note">Server Pack is included inside this APK update.</string>
+    <string name="update_apk_includes_server_ver_note">Server Pack (v%1$s) is included inside this APK update.</string>
     <string name="update_downloading_title">Downloading Update</string>
     <string name="update_install_perm_title">Allow App Installation</string>
     <string name="update_install_perm_msg">Enable \"Install unknown apps\" for Jokercraft to install the verified APK update.</string>

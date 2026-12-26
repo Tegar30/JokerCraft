@@ -78,6 +78,8 @@ sealed class DownloadOutcome {
     data class ChecksumMismatch(
         val expected: String,
         val actual: String,
+        val fileType: String = "unknown",
+        val downloadedBytes: Long = 0L,
     ) : DownloadOutcome()
     data object Cancelled : DownloadOutcome()
     data class Error(val message: String) : DownloadOutcome()
@@ -110,6 +112,9 @@ class UpdateManager internal constructor(
     private val prefsStore: UpdatePrefsStore,
     private val networkState: NetworkStateProvider,
     private val httpClient: UpdateHttpClient,
+    private val onDiagnosticLog: (String) -> Unit = { msg ->
+        runCatching { android.util.Log.w(LOG_TAG, msg) }
+    },
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     constructor(context: Context, prefs: LauncherPrefs) : this(
@@ -225,6 +230,7 @@ class UpdateManager internal constructor(
         targetFileName: String,
         expectedSha256: String,
         cancelToken: AtomicBoolean = AtomicBoolean(false),
+        fileType: String = inferFileType(targetFileName),
         onProgress: (bytesRead: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): DownloadOutcome {
         val safeUrl = url.trim()
@@ -265,8 +271,25 @@ class UpdateManager internal constructor(
 
             val actualDigest = computeSha256(tmpFile)
             if (actualDigest != expectedDigest) {
+                val actualBytes = tmpFile.length().takeIf { it > 0L } ?: bytesDownloaded
+                val normalizedType = fileType.trim().lowercase().let {
+                    if (it == "apk" || it == "server") it else inferFileType(safeName)
+                }
+                onDiagnosticLog(
+                    formatSha256MismatchLog(
+                        fileType = normalizedType,
+                        downloadedBytes = actualBytes,
+                        expectedSha256 = expectedDigest,
+                        actualSha256 = actualDigest,
+                    ),
+                )
                 tmpFile.delete()
-                return DownloadOutcome.ChecksumMismatch(expectedDigest, actualDigest)
+                return DownloadOutcome.ChecksumMismatch(
+                    expected = expectedDigest,
+                    actual = actualDigest,
+                    fileType = normalizedType,
+                    downloadedBytes = actualBytes,
+                )
             }
 
             if (finalFile.exists()) {
@@ -424,7 +447,23 @@ class UpdateManager internal constructor(
         const val DOWNLOAD_CONNECT_TIMEOUT_MS = 15_000
         const val DOWNLOAD_READ_TIMEOUT_MS = 30_000
         const val UPDATES_DIR_NAME = "updates"
+        private const val LOG_TAG = "UpdateManager"
         private const val MAX_REDIRECTS = 6
+
+        fun inferFileType(fileName: String): String {
+            return if (fileName.trim().endsWith(".apk", ignoreCase = true)) "apk" else "server"
+        }
+
+        fun formatSha256MismatchLog(
+            fileType: String,
+            downloadedBytes: Long,
+            expectedSha256: String,
+            actualSha256: String,
+        ): String {
+            val normalizedType = if (fileType.equals("apk", ignoreCase = true)) "apk" else "server"
+            return "SHA-256 mismatch type=$normalizedType downloaded_bytes=$downloadedBytes " +
+                "expected=${expectedSha256.take(8)} actual=${actualSha256.take(8)}"
+        }
 
         private val SHA256_RE = Regex("^[0-9a-f]{64}$")
 

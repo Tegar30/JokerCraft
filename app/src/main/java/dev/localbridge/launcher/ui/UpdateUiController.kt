@@ -167,17 +167,12 @@ internal class UpdateUiController(
     }
 
     private fun buildUpdateSummaryLine(plan: UpdatePlan): String {
-        val parts = mutableListOf<String>()
-        if (plan.hasApkUpdate && plan.manifest.apk != null) {
-            parts.add("APK v${plan.manifest.apk.versionName}")
-        }
-        if (plan.hasServerUpdate) {
-            parts.add("Server v${plan.manifest.appVersion}")
-        }
-        return if (parts.isEmpty()) {
-            activity.getString(R.string.tools_sub_updates)
-        } else {
-            "Available: ${parts.joinToString(" · ")}"
+        return when {
+            plan.hasApkUpdate && plan.manifest.apk != null ->
+                "Available: v${plan.manifest.apk.versionName}"
+            plan.hasServerUpdate && plan.manifest.appVersion.isNotBlank() ->
+                "Available: Server v${plan.manifest.appVersion}"
+            else -> activity.getString(R.string.tools_sub_updates)
         }
     }
 
@@ -191,8 +186,14 @@ internal class UpdateUiController(
                     append(" (${formatMb(apk.sizeBytes)})")
                 }
                 append("\n")
-            }
-            if (plan.hasServerUpdate && plan.serverChannel != null) {
+                val serverNote = if (plan.hasServerUpdate && plan.manifest.appVersion.isNotBlank()) {
+                    activity.getString(R.string.update_apk_includes_server_ver_note, plan.manifest.appVersion)
+                } else {
+                    activity.getString(R.string.update_apk_includes_server_note)
+                }
+                append(serverNote)
+                append("\n")
+            } else if (plan.hasServerUpdate && plan.serverChannel != null) {
                 val ch = plan.serverChannel
                 val currentSrv = plan.currentServerVersion.ifBlank { "none" }
                 val channelLabel = if (plan.serverChannelName == "code_only") "patch" else "full"
@@ -223,21 +224,13 @@ internal class UpdateUiController(
             .setNegativeButton(R.string.update_btn_later, null)
 
         when {
-            plan.hasApkUpdate && plan.hasServerUpdate -> {
-                builder.setPositiveButton(R.string.update_btn_apk) { _, _ ->
-                    startApkUpdateDownload(plan)
-                }
-                builder.setNeutralButton(R.string.update_btn_server) { _, _ ->
-                    startServerUpdateDownload(plan)
-                }
-            }
             plan.hasApkUpdate -> {
-                builder.setPositiveButton(R.string.update_btn_apk) { _, _ ->
+                builder.setPositiveButton(R.string.update_btn_update) { _, _ ->
                     startApkUpdateDownload(plan)
                 }
             }
             plan.hasServerUpdate -> {
-                builder.setPositiveButton(R.string.update_btn_server) { _, _ ->
+                builder.setPositiveButton(R.string.update_btn_update) { _, _ ->
                     startServerUpdateDownload(plan)
                 }
             }
@@ -252,6 +245,7 @@ internal class UpdateUiController(
             url = url,
             fileName = channel.filename,
             expectedSha256 = channel.sha256,
+            fileType = "server",
             titleLabel = "Downloading server v${plan.manifest.appVersion}",
         ) { verifiedFile ->
             if (activity.isFinishing || activity.isDestroyed) return@downloadUpdateWithProgress
@@ -290,6 +284,7 @@ internal class UpdateUiController(
             url = apk.downloadUrl,
             fileName = fileName,
             expectedSha256 = apk.sha256,
+            fileType = "apk",
             titleLabel = "Downloading APK v${apk.versionName}",
         ) { verifiedApk ->
             if (activity.isFinishing || activity.isDestroyed) return@downloadUpdateWithProgress
@@ -302,6 +297,7 @@ internal class UpdateUiController(
         url: String,
         fileName: String,
         expectedSha256: String,
+        fileType: String,
         titleLabel: String,
         onVerified: (File) -> Unit,
     ) {
@@ -371,6 +367,7 @@ internal class UpdateUiController(
                 targetFileName = fileName,
                 expectedSha256 = expectedSha256,
                 cancelToken = cancelToken,
+                fileType = fileType,
             ) { bytesRead, totalBytes ->
                 val now = System.currentTimeMillis()
                 val pct = if (totalBytes > 0L) {

@@ -444,4 +444,63 @@ class UpdateManagerTest {
         assertTrue(manager.checkForUpdates(true, 6, "0.5.5-dev.1", "0.5.5-dev.1", "0.5.5-dev.1", true) is UpdateCheckResult.Error)
         assertEquals(UpdateCheckResult.SkippedOffline, manager.checkForUpdates(false, 6, "0.5.5-dev.1", "0.5.5-dev.1", "0.5.5-dev.1", true))
     }
+
+    @Test
+    fun sha256MismatchEmitsConciseDiagnosticLogWithoutSecrets() {
+        val apkBytes = "apk-payload-bytes".toByteArray(Charsets.UTF_8)
+        val serverBytes = "server-zip-bytes".toByteArray(Charsets.UTF_8)
+        val expectedApkSha = "01234567" + "a".repeat(56)
+        val expectedServerSha = "fedcba98" + "b".repeat(56)
+        val logs = mutableListOf<String>()
+
+        val apkHttp = FakeHttp(payload = apkBytes)
+        val apkManager = UpdateManager(
+            cacheDir = tempFolder.root,
+            prefsStore = FakePrefsStore(),
+            networkState = FakeNetwork(true),
+            httpClient = apkHttp,
+            onDiagnosticLog = { logs.add(it) },
+        )
+        val apkOutcome = apkManager.downloadAndVerify(
+            url = "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.5-dev.2/app.apk?token=secret123",
+            targetFileName = "JokerCraft-Launcher-v0.5.5-dev.2.apk",
+            expectedSha256 = expectedApkSha,
+            fileType = "apk",
+        )
+        assertTrue(apkOutcome is DownloadOutcome.ChecksumMismatch)
+        val apkMismatch = apkOutcome as DownloadOutcome.ChecksumMismatch
+        assertEquals("apk", apkMismatch.fileType)
+        assertEquals(apkBytes.size.toLong(), apkMismatch.downloadedBytes)
+        assertEquals(1, logs.size)
+        assertTrue(logs[0].contains("type=apk"))
+        assertTrue(logs[0].contains("downloaded_bytes=${apkBytes.size}"))
+        assertTrue(logs[0].contains("expected=01234567"))
+        assertTrue(logs[0].contains("actual=${sha256Hex(apkBytes).take(8)}"))
+        assertFalse(logs[0].contains("secret123"))
+        assertFalse(logs[0].contains("https://"))
+
+        val serverHttp = FakeHttp(payload = serverBytes)
+        val serverManager = UpdateManager(
+            cacheDir = tempFolder.root,
+            prefsStore = FakePrefsStore(),
+            networkState = FakeNetwork(true),
+            httpClient = serverHttp,
+            onDiagnosticLog = { logs.add(it) },
+        )
+        val serverOutcome = serverManager.downloadAndVerify(
+            url = "https://github.com/Tegar30/JokerCraft/releases/download/v0.5.5-dev.2/ace_server_full.zip",
+            targetFileName = "ace_server_full.zip",
+            expectedSha256 = expectedServerSha,
+            fileType = "server",
+        )
+        assertTrue(serverOutcome is DownloadOutcome.ChecksumMismatch)
+        val serverMismatch = serverOutcome as DownloadOutcome.ChecksumMismatch
+        assertEquals("server", serverMismatch.fileType)
+        assertEquals(serverBytes.size.toLong(), serverMismatch.downloadedBytes)
+        assertEquals(2, logs.size)
+        assertTrue(logs[1].contains("type=server"))
+        assertTrue(logs[1].contains("downloaded_bytes=${serverBytes.size}"))
+        assertTrue(logs[1].contains("expected=fedcba98"))
+        assertTrue(logs[1].contains("actual=${sha256Hex(serverBytes).take(8)}"))
+    }
 }
