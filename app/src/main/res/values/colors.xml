@@ -1,37 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Base & Surfaces -->
-    <color name="bg_base">#110E19</color>
-    <color name="bg_surface">#1A1526</color>
-    <color name="bg_surface_alt">#251E38</color>
-    <color name="border_subtle">#33294A</color>
+    <!-- Natural Light Mode: Graphite / Off-White + subtle Aviation Brass accent -->
+    <color name="bg_base">#FAFAFA</color>
+    <color name="bg_surface">#FFFFFF</color>
+    <color name="bg_surface_alt">#F4F4F5</color>
+    <color name="bg_header">#F4F4F5</color>
+    <color name="border_subtle">#E4E4E7</color>
+    <color name="border_strong">#D4D4D8</color>
 
     <!-- Text -->
-    <color name="text_primary">#F5F2FA</color>
-    <color name="text_secondary">#C1B7D6</color>
-    <color name="text_muted">#9D92B8</color>
+    <color name="text_primary">#171717</color>
+    <color name="text_secondary">#525252</color>
+    <color name="text_muted">#6E6E73</color>
 
-    <!-- Brand Accents -->
-    <color name="accent_primary">#854CB8</color>
-    <color name="accent_primary_light">#C094EA</color>
+    <!-- High-contrast Monochrome Primary Controls -->
+    <color name="btn_primary_bg">#171717</color>
+    <color name="btn_primary_fg">#FAFAFA</color>
 
-    <!-- Semantic Status & Action Accents -->
-    <color name="accent_green">#2A9D5C</color>
-    <color name="accent_green_text">#3DD68C</color>
-    <color name="accent_green_bg">#133322</color>
-    <color name="accent_yellow">#F4B942</color>
-    <color name="accent_yellow_bg">#36290C</color>
-    <color name="accent_red">#D1433B</color>
-    <color name="accent_red_text">#F26D65</color>
-    <color name="accent_red_bg">#38181A</color>
-    <color name="accent_blue">#6CB4E4</color>
-    <color name="accent_orange">#EB7A24</color>
+    <!-- Subtle Aviation Brass/Amber Accent (derived from cockpit icon) -->
+    <color name="accent_primary">#A16207</color>
+    <color name="accent_primary_light">#92400E</color>
+
+    <!-- Semantic Status Accents (toned for light surfaces) -->
+    <color name="accent_green">#16A34A</color>
+    <color name="accent_green_border">#BBF7D0</color>
+    <color name="accent_green_text">#15803D</color>
+    <color name="accent_green_bg">#F0FDF4</color>
+
+    <color name="accent_yellow">#92400E</color>
+    <color name="accent_yellow_border">#FDE68A</color>
+    <color name="accent_yellow_bg">#FEFCE8</color>
+
+    <color name="accent_red">#DC2626</color>
+    <color name="accent_red_border">#FECACA</color>
+    <color name="accent_red_text">#B91C1C</color>
+    <color name="accent_red_bg">#FEF2F2</color>
+
+    <!-- Neutralized secondary chrome tokens -->
+    <color name="accent_blue">#171717</color>
+    <color name="accent_orange">#92400E</color>
 
     <!-- Compatibility Aliases (referenced by Kotlin/existing resources) -->
     <color name="status_ok">@color/accent_green_text</color>
     <color name="status_warn">@color/accent_yellow</color>
-    <color name="brand_primary">@color/accent_primary</color>
-    <color name="brand_on_primary">@color/text_primary</color>
+    <color name="brand_primary">@color/btn_primary_bg</color>
+    <color name="brand_on_primary">@color/btn_primary_fg</color>
     <color name="surface_bg">@color/bg_base</color>
     <color name="card_bg">@color/bg_surface</color>
 </resources>

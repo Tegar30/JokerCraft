@@ -6,6 +6,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.Locale
 
 enum class MgrpMetaSyncStatus {
     COPIED,
@@ -53,7 +54,7 @@ object MgrpMetaSyncer {
         }
 
         val srcSize = reader.size()
-        val srcSha = reader.sha256().trim().lowercase()
+        val srcSha = reader.sha256().trim().lowercase(Locale.ROOT)
         if (srcSize <= 0L || srcSha.isBlank()) {
             return MgrpMetaSyncResult(
                 status = MgrpMetaSyncStatus.FAILED,

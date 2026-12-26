@@ -31,6 +31,8 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
     @Volatile
     private var lastBindFailureElapsedMs: Long = 0L
 
+    private var bindGeneration: Long = 0L
+
     private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
         Shizuku.UserServiceArgs(
             ComponentName(appContext.packageName, ShizukuFileUserService::class.java.name)
@@ -44,13 +46,18 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            remoteService = if (service != null && service.pingBinder()) {
-                lastBindFailureElapsedMs = 0L
-                IShizukuFileService.Stub.asInterface(service)
-            } else {
-                null
+            try {
+                remoteService = if (service != null && service.pingBinder()) {
+                    lastBindFailureElapsedMs = 0L
+                    IShizukuFileService.Stub.asInterface(service)
+                } else {
+                    null
+                }
+            } catch (_: Throwable) {
+                remoteService = null
+            } finally {
+                bindLatch?.countDown()
             }
-            bindLatch?.countDown()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -59,26 +66,35 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
     }
 
     override fun checkStatus(): ShizukuStatus {
-        if (!Shizuku.pingBinder()) {
-            return if (isPackageInstalled(GameBundleConstants.SHIZUKU_MANAGER_PACKAGE)) {
-                ShizukuStatus.NOT_RUNNING
-            } else {
-                ShizukuStatus.NOT_INSTALLED
+        return try {
+            if (!Shizuku.pingBinder()) {
+                return if (isPackageInstalled(GameBundleConstants.SHIZUKU_MANAGER_PACKAGE)) {
+                    ShizukuStatus.NOT_RUNNING
+                } else {
+                    ShizukuStatus.NOT_INSTALLED
+                }
             }
-        }
-        if (Shizuku.isPreV11()) {
-            return ShizukuStatus.NOT_RUNNING
-        }
-        return if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-            ShizukuStatus.READY
-        } else {
+            if (Shizuku.isPreV11()) {
+                return ShizukuStatus.NOT_RUNNING
+            }
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                ShizukuStatus.READY
+            } else {
+                ShizukuStatus.PERMISSION_REQUIRED
+            }
+        } catch (_: SecurityException) {
             ShizukuStatus.PERMISSION_REQUIRED
+        } catch (_: Throwable) {
+            ShizukuStatus.NOT_RUNNING
         }
     }
 
     override fun requestPermission(requestCode: Int) {
-        if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
-            Shizuku.requestPermission(requestCode)
+        try {
+            if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
+                Shizuku.requestPermission(requestCode)
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -223,10 +239,11 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
     }
 
     override fun readRealVersionXml(region: GameRegion): RealVersionReadResult {
-        if (checkStatus() != ShizukuStatus.READY) {
+        val status = checkStatus()
+        if (status != ShizukuStatus.READY) {
             return RealVersionReadResult(
                 exists = false,
-                error = "Shizuku is not ready (${checkStatus()}).",
+                error = "Shizuku is not ready ($status).",
             )
         }
         val svc = getOrBindService()
@@ -342,13 +359,18 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
     }
 
     override fun release() {
+        val pendingLatch: CountDownLatch?
         synchronized(bindLock) {
+            bindGeneration++
             remoteService = null
             lastBindFailureElapsedMs = 0L
-            try {
-                Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
-            } catch (_: Throwable) {
-            }
+            pendingLatch = bindLatch
+            bindLatch = null
+        }
+        pendingLatch?.countDown()
+        try {
+            Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
+        } catch (_: Throwable) {
         }
     }
 
@@ -388,40 +410,87 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
         }
     }
 
+    private fun isBinderAlive(svc: IShizukuFileService?): Boolean {
+        return try {
+            svc?.asBinder()?.pingBinder() == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun getOrBindService(): IShizukuFileService? {
         val current = remoteService
-        if (current != null && current.asBinder().pingBinder()) {
+        if (isBinderAlive(current)) {
             return current
         }
         if (checkStatus() != ShizukuStatus.READY) {
             lastBindFailureElapsedMs = 0L
             return null
         }
+        val latch: CountDownLatch
+        val shouldBind: Boolean
+        val myGeneration: Long
         synchronized(bindLock) {
             val recheck = remoteService
-            if (recheck != null && recheck.asBinder().pingBinder()) {
+            if (isBinderAlive(recheck)) {
                 return recheck
             }
-            val now = SystemClock.elapsedRealtime()
-            val lastFail = lastBindFailureElapsedMs
-            if (lastFail > 0L && (now - lastFail) < BIND_FAILURE_COOLDOWN_MS) {
-                return null
+            val existingLatch = bindLatch
+            if (existingLatch != null) {
+                latch = existingLatch
+                shouldBind = false
+                myGeneration = bindGeneration
+            } else {
+                val now = SystemClock.elapsedRealtime()
+                val lastFail = lastBindFailureElapsedMs
+                if (lastFail > 0L && (now - lastFail) < BIND_FAILURE_COOLDOWN_MS) {
+                    return null
+                }
+                remoteService = null
+                latch = CountDownLatch(1)
+                bindLatch = latch
+                shouldBind = true
+                myGeneration = bindGeneration
             }
-            remoteService = null
-            val latch = CountDownLatch(1)
-            bindLatch = latch
-            try {
+        }
+        try {
+            if (shouldBind) {
                 Shizuku.bindUserService(userServiceArgs, serviceConnection)
-                latch.await(BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            } catch (_: Throwable) {
-                lastBindFailureElapsedMs = SystemClock.elapsedRealtime()
-                return null
-            } finally {
-                bindLatch = null
             }
-            val bound = remoteService?.takeIf { it.asBinder().pingBinder() }
+            latch.await(BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            synchronized(bindLock) {
+                if (shouldBind && bindGeneration == myGeneration) {
+                    lastBindFailureElapsedMs = SystemClock.elapsedRealtime()
+                }
+            }
+            return null
+        } catch (_: Throwable) {
+            synchronized(bindLock) {
+                if (shouldBind && bindGeneration == myGeneration) {
+                    lastBindFailureElapsedMs = SystemClock.elapsedRealtime()
+                }
+            }
+            return null
+        } finally {
+            if (shouldBind) {
+                synchronized(bindLock) {
+                    if (bindLatch === latch) {
+                        bindLatch = null
+                    }
+                }
+            }
+        }
+        synchronized(bindLock) {
+            if (bindGeneration != myGeneration) {
+                return null
+            }
+            val bound = remoteService?.takeIf { isBinderAlive(it) }
             if (bound == null) {
-                lastBindFailureElapsedMs = SystemClock.elapsedRealtime()
+                if (shouldBind) {
+                    lastBindFailureElapsedMs = SystemClock.elapsedRealtime()
+                }
             } else {
                 lastBindFailureElapsedMs = 0L
             }

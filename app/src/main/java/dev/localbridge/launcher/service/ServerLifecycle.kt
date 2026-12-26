@@ -144,15 +144,42 @@ class ServerLifecycle(
         onPackageInstalled: () -> Unit,
         onResult: (ZipImportLifecycleResult) -> Unit,
     ) {
+        importWithRestart(
+            importer = { bundleManager.importZipFromUri(uri) },
+            onPackageInstalled = onPackageInstalled,
+            onResult = onResult,
+        )
+    }
+
+    fun importZipFileAndRestart(
+        zipFile: File,
+        displayName: String = zipFile.name,
+        onPackageInstalled: () -> Unit,
+        onResult: (ZipImportLifecycleResult) -> Unit,
+    ) {
+        importWithRestart(
+            importer = { bundleManager.importZipFile(zipFile, displayName) },
+            onPackageInstalled = onPackageInstalled,
+            onResult = onResult,
+        )
+    }
+
+    private fun importWithRestart(
+        importer: () -> dev.localbridge.launcher.bundle.ImportResult,
+        onPackageInstalled: () -> Unit,
+        onResult: (ZipImportLifecycleResult) -> Unit,
+    ) {
         ioExecutor.execute {
             try {
-                val wasRunning = PortProbe.checkAll().allUp
+                val wasRunning = PortProbe.checkAll().let {
+                    it.login3000 || it.game4000 || it.admin || it.cdn
+                }
                 if (wasRunning) {
                     ServerForegroundService.stop(context)
                     waitUntilPortsDown(5000L)
                 }
 
-                val imported = bundleManager.importZipFromUri(uri)
+                val imported = importer()
                 mainHandler.post {
                     onPackageInstalled()
                 }

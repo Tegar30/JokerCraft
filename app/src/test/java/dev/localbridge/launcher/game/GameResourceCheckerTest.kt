@@ -347,4 +347,57 @@ class GameResourceCheckerTest {
         assertFalse(rendered.contains("123456"))
         assertTrue(rendered.contains("[REDACTED]"))
     }
+
+    @Test
+    fun standardAndFullCheckIsolateExceptionsPerStep() {
+        val codeDir = setupActiveCodeDir(includeAuditScript = false)
+        val dataDir = tempFolder.newFolder("user_data_errors")
+        writeLocalMeta(dataDir, GameRegion.ASIA, "Art/A.unity3d\u0000")
+
+        // 1. checkStatus() throws -> adds shizuku_status WARN and continues remaining checks.
+        val statusThrowBackend = object : BundleAccessBackend by FakeCheckBackend() {
+            override fun checkStatus(): ShizukuStatus = throw SecurityException("binder denied")
+        }
+        val statusChecker = GameResourceChecker(
+            backend = statusThrowBackend,
+            bundleSnapshotProvider = { patchedSnapshot() },
+            portsStatusProvider = { PortsStatus(login3000 = true, game4000 = true, admin = true, cdn = true) },
+        )
+        val statusReport = statusChecker.runStandardCheck(GameRegion.ASIA, codeDir, dataDir)
+        val shizukuItem = findItem(statusReport, "shizuku_status")
+        assertEquals(CheckStatus.WARN, shizukuItem.status)
+        assertEquals("SecurityException", shizukuItem.details["error_type"])
+        assertEquals(CheckStatus.OK, findItem(statusReport, "server_core_files").status)
+        assertEquals(CheckStatus.OK, findItem(statusReport, "server_ports").status)
+
+        // 2. Individual step failures in Full mode become WARN items without aborting the report.
+        val stepThrowBackend = object : BundleAccessBackend by FakeCheckBackend() {
+            override fun readRealVersionXml(region: GameRegion): RealVersionReadResult =
+                throw IllegalStateException("xml boom")
+            override fun inspectMgrpMeta(region: GameRegion): TargetFileInfo =
+                throw RuntimeException("meta boom")
+            override fun listGameAssetFiles(region: GameRegion): AssetFileListing =
+                throw IllegalStateException("list boom")
+        }
+        val stepChecker = GameResourceChecker(
+            backend = stepThrowBackend,
+            bundleSnapshotProvider = { throw RuntimeException("snapshot boom") },
+            portsStatusProvider = { throw IllegalStateException("ports boom") },
+        )
+        val fullReport = stepChecker.runFullCheck(GameRegion.ASIA, codeDir, dataDir)
+        assertFalse(fullReport.cancelled)
+        assertEquals(CheckStatus.WARN, findItem(fullReport, "realversion_xml").status)
+        assertEquals("IllegalStateException", findItem(fullReport, "realversion_xml").details["error_type"])
+        assertEquals(CheckStatus.WARN, findItem(fullReport, "logic_bundle").status)
+        assertEquals("RuntimeException", findItem(fullReport, "logic_bundle").details["error_type"])
+        assertEquals(CheckStatus.WARN, findItem(fullReport, "mgrp_meta_sync").status)
+        assertEquals("RuntimeException", findItem(fullReport, "mgrp_meta_sync").details["error_type"])
+        assertEquals(CheckStatus.WARN, findItem(fullReport, "part_remnants").status)
+        assertEquals("IllegalStateException", findItem(fullReport, "part_remnants").details["error_type"])
+        assertEquals(CheckStatus.OK, findItem(fullReport, "server_core_files").status)
+        assertEquals(CheckStatus.WARN, findItem(fullReport, "server_ports").status)
+        assertEquals("IllegalStateException", findItem(fullReport, "server_ports").details["error_type"])
+        assertEquals(CheckStatus.OK, findItem(fullReport, "mgrp_meta_case_duplicates").status)
+        assertEquals(CheckStatus.WARN, findItem(fullReport, "asset_completeness").status)
+    }
 }

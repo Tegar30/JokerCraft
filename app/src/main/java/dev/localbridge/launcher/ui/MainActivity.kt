@@ -1,12 +1,14 @@
 package dev.localbridge.launcher.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +28,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -34,8 +37,9 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.localbridge.launcher.R
+import dev.localbridge.launcher.bundle.BundledExtractStatus
+import dev.localbridge.launcher.bundle.BundledServerExtractor
 import dev.localbridge.launcher.bundle.ZipBundleManager
-import dev.localbridge.launcher.crypto.Ed25519Verifier
 import dev.localbridge.launcher.data.ExportDiagnostics
 import dev.localbridge.launcher.data.LauncherPrefs
 import dev.localbridge.launcher.data.LogExporter
@@ -51,20 +55,32 @@ import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.net.PortsStatus
 import dev.localbridge.launcher.service.ServerForegroundService
 import dev.localbridge.launcher.service.ServerLifecycle
+import dev.localbridge.launcher.update.DownloadOutcome
+import dev.localbridge.launcher.update.UpdateCheckResult
+import dev.localbridge.launcher.update.UpdateManager
+import dev.localbridge.launcher.update.UpdatePlan
 import rikka.shizuku.Shizuku
 import java.io.File
+import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
     private lateinit var prefs: LauncherPrefs
     private lateinit var bundleManager: ZipBundleManager
+    private lateinit var bundledExtractor: BundledServerExtractor
+    private lateinit var updateManager: UpdateManager
     private lateinit var gameBundleManager: GameBundleManager
     private lateinit var serverLifecycle: ServerLifecycle
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val updateExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeDownloadCancel: AtomicBoolean? = null
+    private var pendingApkInstallFile: File? = null
+    private var isUpdateCheckInFlight = false
 
     private lateinit var progressBusy: ProgressBar
     private lateinit var statusBanner: LinearLayout
@@ -77,9 +93,15 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
     private lateinit var ivSetupChevron: ImageView
     private lateinit var setupContent: LinearLayout
     private lateinit var tvVersionBadge: TextView
+    private lateinit var btnToggleTheme: ImageButton
     private lateinit var tvBundleInfo: TextView
     private lateinit var tvServerStatus: TextView
+    private lateinit var dotTopStatus: View
+    private lateinit var dotDeckState: View
     private lateinit var tvServerSubtitle: TextView
+    private lateinit var tvStartHelper: TextView
+    private lateinit var rowRunningSecondary: LinearLayout
+    private lateinit var tvSetupSubtitle: TextView
     private lateinit var tvPortsStatus: TextView
     private lateinit var tvPin: TextView
     private lateinit var btnTogglePin: ImageButton
@@ -88,10 +110,13 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
     private lateinit var btnStopServer: MaterialButton
     private lateinit var btnOpenAdmin: MaterialButton
     private lateinit var btnImportZip: MaterialButton
-    private lateinit var btnBatterySettings: MaterialButton
-    private lateinit var btnViewLogs: MaterialButton
-    private lateinit var btnCheckResources: MaterialButton
-    private lateinit var btnExportLogs: MaterialButton
+    private lateinit var btnBatterySettings: LinearLayout
+    private lateinit var btnViewLogs: LinearLayout
+    private lateinit var btnCheckResources: LinearLayout
+    private lateinit var btnCheckUpdates: LinearLayout
+    private lateinit var tvUpdateRowSubtitle: TextView
+    private lateinit var tvUpdateBadge: TextView
+    private lateinit var btnExportLogs: LinearLayout
     private lateinit var tvShizukuStatus: TextView
     private lateinit var tvLogicStatus: TextView
     private lateinit var tvGameBackupInfo: TextView
@@ -104,7 +129,6 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
     private lateinit var btnPatchOffline: MaterialButton
     private lateinit var btnRestoreLogic: MaterialButton
     private lateinit var etManifestUrl: EditText
-    private lateinit var etEd25519PubKey: EditText
     private lateinit var btnSaveOtaSettings: MaterialButton
     private lateinit var otaHeader: LinearLayout
     private lateinit var otaContent: LinearLayout
@@ -180,6 +204,8 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = LauncherPrefs(this)
+        AppCompatDelegate.setDefaultNightMode(prefs.getThemeMode())
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -209,9 +235,10 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         }
         ViewCompat.requestApplyInsets(mainRootLayout)
 
-        prefs = LauncherPrefs(this)
         bundleManager = ZipBundleManager(this, prefs)
         bundleManager.ensureDirectories()
+        bundledExtractor = BundledServerExtractor(this, prefs)
+        updateManager = UpdateManager(this, prefs)
         gameBundleManager = GameBundleManager(this)
         gameBundleManager.setRegion(prefs.getGameRegion())
         serverLifecycle = ServerLifecycle(
@@ -234,9 +261,15 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         ivSetupChevron = findViewById(R.id.ivSetupChevron)
         setupContent = findViewById(R.id.setupContent)
         tvVersionBadge = findViewById(R.id.tvVersionBadge)
+        btnToggleTheme = findViewById(R.id.btnToggleTheme)
         tvBundleInfo = findViewById(R.id.tvBundleInfo)
         tvServerStatus = findViewById(R.id.tvServerStatus)
+        dotTopStatus = findViewById(R.id.dotTopStatus)
+        dotDeckState = findViewById(R.id.dotDeckState)
         tvServerSubtitle = findViewById(R.id.tvServerSubtitle)
+        tvStartHelper = findViewById(R.id.tvStartHelper)
+        rowRunningSecondary = findViewById(R.id.rowRunningSecondary)
+        tvSetupSubtitle = findViewById(R.id.tvSetupSubtitle)
         tvPortsStatus = findViewById(R.id.tvPortsStatus)
         tvPin = findViewById(R.id.tvPin)
         btnTogglePin = findViewById(R.id.btnTogglePin)
@@ -248,6 +281,9 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         btnBatterySettings = findViewById(R.id.btnBatterySettings)
         btnViewLogs = findViewById(R.id.btnViewLogs)
         btnCheckResources = findViewById(R.id.btnCheckResources)
+        btnCheckUpdates = findViewById(R.id.btnCheckUpdates)
+        tvUpdateRowSubtitle = findViewById(R.id.tvUpdateRowSubtitle)
+        tvUpdateBadge = findViewById(R.id.tvUpdateBadge)
         btnExportLogs = findViewById(R.id.btnExportLogs)
         tvShizukuStatus = findViewById(R.id.tvShizukuStatus)
         tvLogicStatus = findViewById(R.id.tvLogicStatus)
@@ -261,7 +297,6 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         btnPatchOffline = findViewById(R.id.btnPatchOffline)
         btnRestoreLogic = findViewById(R.id.btnRestoreLogic)
         etManifestUrl = findViewById(R.id.etManifestUrl)
-        etEd25519PubKey = findViewById(R.id.etEd25519PubKey)
         btnSaveOtaSettings = findViewById(R.id.btnSaveOtaSettings)
         otaHeader = findViewById(R.id.otaHeader)
         otaContent = findViewById(R.id.otaContent)
@@ -282,14 +317,24 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         tvPortCdn = findViewById(R.id.tvPortCdn)
 
         tvVersionBadge.text = resolveVersionLabel()
+        updateThemeToggleIcon()
         prefs.getOrCreateAdminPin()
         renderPinDisplay()
         etManifestUrl.setText(prefs.getCustomManifestUrl())
-        etEd25519PubKey.setText(prefs.getEd25519PublicKey())
         updateOtaBadge()
         refreshBundleLabel()
         applyPortsStatus(lastPortsStatus)
 
+        btnToggleTheme.setOnClickListener {
+            val isCurrentlyDark = isDarkModeActive()
+            val nextMode = if (isCurrentlyDark) {
+                AppCompatDelegate.MODE_NIGHT_NO
+            } else {
+                AppCompatDelegate.MODE_NIGHT_YES
+            }
+            prefs.setThemeMode(nextMode)
+            AppCompatDelegate.setDefaultNightMode(nextMode)
+        }
         btnDismissBanner.setOnClickListener {
             showStatusBanner(null)
         }
@@ -323,8 +368,15 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
             showRecentLogsDialog()
         }
         btnCheckResources.setOnClickListener {
-            ResourceCheckBottomSheet.newInstance(gameBundleManager.activeRegion.id)
-                .show(supportFragmentManager, ResourceCheckBottomSheet.TAG)
+            if (!supportFragmentManager.isStateSaved &&
+                supportFragmentManager.findFragmentByTag(ResourceCheckBottomSheet.TAG) == null
+            ) {
+                ResourceCheckBottomSheet.newInstance(gameBundleManager.activeRegion.id)
+                    .show(supportFragmentManager, ResourceCheckBottomSheet.TAG)
+            }
+        }
+        btnCheckUpdates.setOnClickListener {
+            checkForUpdatesAsync(manual = true)
         }
         btnExportLogs.setOnClickListener {
             exportAndShareLogs()
@@ -369,6 +421,7 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         }
 
         requestNotificationPermissionIfNeeded()
+        runBundledServerExtractOnStartup()
     }
 
     override fun onResume() {
@@ -377,6 +430,14 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         refreshGameBundleStatusAsync()
         serverLifecycle.startPolling { status ->
             applyPortsStatus(status)
+        }
+        pendingApkInstallFile?.let { apkFile ->
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                pendingApkInstallFile = null
+                if (apkFile.isFile) {
+                    launchApkInstaller(apkFile)
+                }
+            }
         }
     }
 
@@ -398,11 +459,13 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
             Shizuku.removeBinderDeadListener(shizukuBinderDeadListener)
         }
         gameBundleManager.release()
+        activeDownloadCancel?.set(true)
+        updateExecutor.shutdownNow()
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
 
-    private fun resolveVersionLabel(): String {
+    private fun resolveVersionCode(): Long {
         return try {
             val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
@@ -410,16 +473,464 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
                 @Suppress("DEPRECATION")
                 packageManager.getPackageInfo(packageName, 0)
             }
-            val ver = pkgInfo.versionName ?: "0.5.0"
-            if (ver.startsWith("v", ignoreCase = true)) ver else "v$ver"
+            PackageInfoCompat.getLongVersionCode(pkgInfo)
         } catch (_: Exception) {
-            "v0.5.0"
+            0L
         }
+    }
+
+    private fun resolveVersionName(): String {
+        return try {
+            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            pkgInfo.versionName ?: "0.5.3"
+        } catch (_: Exception) {
+            "0.5.3"
+        }
+    }
+
+    private fun runBundledServerExtractOnStartup() {
+        ioExecutor.execute {
+            val res = try {
+                bundledExtractor.extractIfNeeded {
+                    val s = PortProbe.checkAll()
+                    s.login3000 || s.game4000 || s.admin || s.cdn
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                if (res != null) {
+                    when (res.status) {
+                        BundledExtractStatus.INITIAL_INSTALL,
+                        BundledExtractStatus.UPGRADE -> {
+                            refreshBundleLabel()
+                            updateSetupSummaryHeader()
+                            showStatusBanner(res.message, status = BannerStatus.SUCCESS)
+                        }
+                        BundledExtractStatus.DEFERRED_SERVER_RUNNING -> {
+                            showStatusBanner(res.message, status = BannerStatus.INFO)
+                        }
+                        BundledExtractStatus.FAILED -> {
+                            showStatusBanner(res.message, status = BannerStatus.ERROR)
+                        }
+                        else -> Unit
+                    }
+                }
+                checkForUpdatesAsync(manual = false)
+            }
+        }
+    }
+
+    private fun checkForUpdatesAsync(manual: Boolean) {
+        if (isUpdateCheckInFlight) return
+        if (manual && isBusy) return
+        isUpdateCheckInFlight = true
+        if (manual) {
+            setBusy(true)
+            showStatusBanner("Checking for updates…")
+        }
+        val apkVerCode = resolveVersionCode()
+        val apkVerName = resolveVersionName()
+        val meta = prefs.getBundleMetadata()
+        val serverVer = meta?.appVersion.orEmpty()
+        val fullVer = meta?.fullVersion.orEmpty()
+        val hasValidBundle = bundleManager.isActiveBundleValid()
+
+        try {
+            updateExecutor.execute {
+                val result = try {
+                    updateManager.checkForUpdates(
+                        manual = manual,
+                        currentApkVersionCode = apkVerCode,
+                        currentApkVersionName = apkVerName,
+                        currentServerVersion = serverVer,
+                        currentFullVersion = fullVer,
+                        hasValidActiveBundle = hasValidBundle,
+                    )
+                } catch (t: Throwable) {
+                    if (manual) {
+                        UpdateCheckResult.Error("Update check failed: ${t.message}")
+                    } else {
+                        UpdateCheckResult.SkippedOffline
+                    }
+                }
+                mainHandler.post {
+                    isUpdateCheckInFlight = false
+                    if (manual) setBusy(false)
+                    if (isFinishing || isDestroyed) return@post
+                    handleUpdateCheckResult(result, manual)
+                }
+            }
+        } catch (t: Throwable) {
+            isUpdateCheckInFlight = false
+            if (manual) {
+                setBusy(false)
+                showStatusBanner("Unable to start update check: ${t.message}", status = BannerStatus.ERROR)
+            }
+        }
+    }
+
+    private fun handleUpdateCheckResult(result: UpdateCheckResult, manual: Boolean) {
+        when (result) {
+            UpdateCheckResult.SkippedCooldown,
+            UpdateCheckResult.SkippedOffline -> Unit
+            UpdateCheckResult.Offline -> {
+                showStatusBanner(
+                    "No internet connection or Airplane Mode is active. Check skipped.",
+                    status = BannerStatus.INFO,
+                )
+            }
+            is UpdateCheckResult.UpToDate -> {
+                tvUpdateBadge.visibility = View.GONE
+                val srvLabel = if (result.currentServerVersion.isNotBlank()) {
+                    "server v${result.currentServerVersion}"
+                } else {
+                    "server ready"
+                }
+                tvUpdateRowSubtitle.text = "Up to date (v${result.currentApkVersionName})"
+                if (manual) {
+                    showStatusBanner(
+                        "You are up to date (APK v${result.currentApkVersionName}, $srvLabel).",
+                        status = BannerStatus.SUCCESS,
+                    )
+                }
+            }
+            is UpdateCheckResult.Error -> {
+                if (manual) {
+                    showStatusBanner(result.message, status = BannerStatus.ERROR)
+                }
+            }
+            is UpdateCheckResult.UpdateAvailable -> {
+                val plan = result.plan
+                tvUpdateBadge.visibility = View.VISIBLE
+                tvUpdateRowSubtitle.text = buildUpdateSummaryLine(plan)
+                if (manual) {
+                    showStatusBanner(null)
+                }
+                if (!isBusy) {
+                    showUpdateAvailableDialog(plan)
+                }
+            }
+        }
+    }
+
+    private fun buildUpdateSummaryLine(plan: UpdatePlan): String {
+        val parts = mutableListOf<String>()
+        if (plan.hasApkUpdate && plan.manifest.apk != null) {
+            parts.add("APK v${plan.manifest.apk.versionName}")
+        }
+        if (plan.hasServerUpdate) {
+            parts.add("Server v${plan.manifest.appVersion}")
+        }
+        return if (parts.isEmpty()) getString(R.string.tools_sub_updates) else "Available: ${parts.joinToString(" · ")}"
+    }
+
+    private fun showUpdateAvailableDialog(plan: UpdatePlan) {
+        if (isFinishing || isDestroyed) return
+        val details = buildString {
+            if (plan.hasApkUpdate && plan.manifest.apk != null) {
+                val apk = plan.manifest.apk
+                append("Launcher APK: v${plan.currentApkVersionName} → v${apk.versionName}")
+                if (apk.sizeBytes > 0L) {
+                    append(" (${formatMb(apk.sizeBytes)})")
+                }
+                append("\n")
+            }
+            if (plan.hasServerUpdate && plan.serverChannel != null) {
+                val ch = plan.serverChannel
+                val currentSrv = plan.currentServerVersion.ifBlank { "none" }
+                val channelLabel = if (plan.serverChannelName == "code_only") "patch" else "full"
+                append("Server Pack: v$currentSrv → v${plan.manifest.appVersion} ($channelLabel")
+                if (ch.sizeBytes > 0L) {
+                    append(", ${formatMb(ch.sizeBytes)}")
+                }
+                append(")\n")
+            }
+            val changelog = plan.manifest.apk?.changelog?.trim().orEmpty()
+            if (changelog.isNotEmpty()) {
+                append("\nChangelog:\n")
+                append(changelog)
+            }
+        }.trim()
+
+        val msgView = TextView(this).apply {
+            text = details
+            textSize = 13.5f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            setPadding(48, 24, 48, 12)
+        }
+        val scroll = ScrollView(this).apply { addView(msgView) }
+
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.update_dialog_title)
+            .setView(scroll)
+            .setNegativeButton(R.string.update_btn_later, null)
+
+        when {
+            plan.hasApkUpdate && plan.hasServerUpdate -> {
+                builder.setPositiveButton(R.string.update_btn_apk) { _, _ ->
+                    startApkUpdateDownload(plan)
+                }
+                builder.setNeutralButton(R.string.update_btn_server) { _, _ ->
+                    startServerUpdateDownload(plan)
+                }
+            }
+            plan.hasApkUpdate -> {
+                builder.setPositiveButton(R.string.update_btn_apk) { _, _ ->
+                    startApkUpdateDownload(plan)
+                }
+            }
+            plan.hasServerUpdate -> {
+                builder.setPositiveButton(R.string.update_btn_server) { _, _ ->
+                    startServerUpdateDownload(plan)
+                }
+            }
+        }
+        builder.show()
+    }
+
+    private fun startServerUpdateDownload(plan: UpdatePlan) {
+        val channel = plan.serverChannel ?: return
+        val url = plan.serverDownloadUrl ?: return
+        downloadUpdateWithProgress(
+            url = url,
+            fileName = channel.filename,
+            expectedSha256 = channel.sha256,
+            titleLabel = "Downloading server v${plan.manifest.appVersion}",
+        ) { verifiedFile ->
+            if (isFinishing || isDestroyed) return@downloadUpdateWithProgress
+            setBusy(true)
+            showStatusBanner("Applying server update v${plan.manifest.appVersion}…")
+            serverLifecycle.importZipFileAndRestart(
+                zipFile = verifiedFile,
+                displayName = channel.filename,
+                onPackageInstalled = {
+                    refreshBundleLabel()
+                    updateSetupSummaryHeader()
+                    showStatusBanner("Server update installed. Restarting server…")
+                },
+                onResult = { res ->
+                    updateManager.cleanupTempFiles()
+                    if (!res.ok) {
+                        refreshBundleLabel()
+                    } else {
+                        tvUpdateBadge.visibility = View.GONE
+                        tvUpdateRowSubtitle.text = "Up to date (server v${plan.manifest.appVersion})"
+                    }
+                    lastPortsStatus = res.portsStatus
+                    setBusy(false)
+                    if (res.ok && !hasUserToggledSetup) {
+                        lastGameSnapshot?.let { applyGameBundleSnapshot(it) }
+                    }
+                    showStatusBanner(
+                        res.message,
+                        status = if (res.ok) BannerStatus.SUCCESS else BannerStatus.ERROR,
+                    )
+                },
+            )
+        }
+    }
+
+    private fun startApkUpdateDownload(plan: UpdatePlan) {
+        val apk = plan.manifest.apk ?: return
+        val fileName = apk.downloadUrl.substringBefore('?').substringAfterLast('/').ifBlank {
+            "Jokercraft-Launcher-v${apk.versionName}.apk"
+        }
+        downloadUpdateWithProgress(
+            url = apk.downloadUrl,
+            fileName = fileName,
+            expectedSha256 = apk.sha256,
+            titleLabel = "Downloading APK v${apk.versionName}",
+        ) { verifiedApk ->
+            if (isFinishing || isDestroyed) return@downloadUpdateWithProgress
+            showStatusBanner("APK verified. Opening installer…", status = BannerStatus.SUCCESS)
+            handleApkInstall(verifiedApk)
+        }
+    }
+
+    private fun downloadUpdateWithProgress(
+        url: String,
+        fileName: String,
+        expectedSha256: String,
+        titleLabel: String,
+        onVerified: (File) -> Unit,
+    ) {
+        if (isBusy || isFinishing || isDestroyed) return
+        val cancelToken = AtomicBoolean(false)
+        activeDownloadCancel = cancelToken
+        setBusy(true)
+
+        val density = resources.displayMetrics.density
+        val padH = (24 * density).toInt()
+        val padV = (16 * density).toInt()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, padV, padH, padV / 2)
+        }
+        val tvFile = TextView(this).apply {
+            text = fileName
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+        }
+        val progressBar = ProgressBar(
+            this,
+            null,
+            android.R.attr.progressBarStyleHorizontal,
+        ).apply {
+            isIndeterminate = true
+            max = 100
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = (12 * density).toInt()
+            }
+        }
+        val tvProgress = TextView(this).apply {
+            text = "Connecting…"
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_muted))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = (8 * density).toInt()
+            }
+        }
+        container.addView(tvFile)
+        container.addView(progressBar)
+        container.addView(tvProgress)
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(titleLabel)
+            .setView(container)
+            .setCancelable(false)
+            .setNegativeButton(R.string.dialog_cancel) { _, _ ->
+                cancelToken.set(true)
+            }
+            .create()
+        dialog.show()
+
+        var lastUiUpdateMs = 0L
+        var lastPct = -1
+
+        updateExecutor.execute {
+            val outcome = updateManager.downloadAndVerify(
+                url = url,
+                targetFileName = fileName,
+                expectedSha256 = expectedSha256,
+                cancelToken = cancelToken,
+            ) { bytesRead, totalBytes ->
+                val now = System.currentTimeMillis()
+                val pct = if (totalBytes > 0L) ((bytesRead * 100L) / totalBytes).toInt().coerceIn(0, 100) else -1
+                if (now - lastUiUpdateMs < 100L && pct == lastPct) return@downloadAndVerify
+                lastUiUpdateMs = now
+                lastPct = pct
+                mainHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    if (totalBytes > 0L) {
+                        progressBar.isIndeterminate = false
+                        progressBar.progress = pct
+                        tvProgress.text = "$pct% · ${formatMb(bytesRead)} / ${formatMb(totalBytes)}"
+                    } else {
+                        progressBar.isIndeterminate = true
+                        tvProgress.text = formatMb(bytesRead)
+                    }
+                }
+            }
+
+            mainHandler.post {
+                activeDownloadCancel = null
+                setBusy(false)
+                if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                    dialog.dismiss()
+                }
+                if (isFinishing || isDestroyed) return@post
+                when (outcome) {
+                    is DownloadOutcome.Success -> onVerified(outcome.file)
+                    is DownloadOutcome.ChecksumMismatch -> {
+                        showStatusBanner(
+                            "Security check failed: SHA-256 mismatch. Temporary file deleted and update aborted.",
+                            status = BannerStatus.ERROR,
+                        )
+                    }
+                    DownloadOutcome.Cancelled -> {
+                        showStatusBanner("Update download cancelled.", status = BannerStatus.INFO)
+                    }
+                    is DownloadOutcome.Error -> {
+                        showStatusBanner(outcome.message, status = BannerStatus.ERROR)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleApkInstall(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingApkInstallFile = apkFile
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.update_install_perm_title)
+                .setMessage(R.string.update_install_perm_msg)
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .setPositiveButton(R.string.update_install_perm_open) { _, _ ->
+                    try {
+                        val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(intent)
+                    } catch (t: Throwable) {
+                        showStatusBanner("Cannot open install settings: ${t.message}", status = BannerStatus.ERROR)
+                    }
+                }
+                .show()
+            return
+        }
+        launchApkInstaller(apkFile)
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        try {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                apkFile,
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(installIntent)
+        } catch (t: ActivityNotFoundException) {
+            showStatusBanner("No Android package installer found on this device.", status = BannerStatus.ERROR)
+        } catch (t: Throwable) {
+            showStatusBanner("Failed to launch APK installer: ${t.message}", status = BannerStatus.ERROR)
+        }
+    }
+
+    private fun formatMb(bytes: Long): String =
+        String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+
+    private fun resolveVersionLabel(): String {
+        val ver = resolveVersionName()
+        return if (ver.startsWith("v", ignoreCase = true)) ver else "v$ver"
     }
 
     private fun renderPinDisplay() {
         val pin = prefs.getOrCreateAdminPin()
-        tvPin.text = if (isPinVisible) pin else "••••••"
+        tvPin.text = if (isPinVisible && pin.length == 6) {
+            "${pin.substring(0, 3)} ${pin.substring(3, 6)}"
+        } else if (isPinVisible) {
+            pin
+        } else {
+            "••••••"
+        }
         btnTogglePin.setImageResource(
             if (isPinVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
         )
@@ -506,14 +1017,19 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
             tvSetupBadge.text = getString(R.string.setup_badge_ready)
             tvSetupBadge.setBackgroundResource(R.drawable.bg_pill_green)
             tvSetupBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_green_text))
+            tvSetupBadge.visibility = View.GONE
             tvSetupTitle.text = getString(
                 if (isSetupExpanded) R.string.setup_title else R.string.setup_ready_summary,
             )
+            tvSetupSubtitle.text = getString(R.string.setup_sub_ready)
+            tvSetupSubtitle.visibility = if (isSetupExpanded) View.GONE else View.VISIBLE
         } else {
             tvSetupBadge.text = getString(R.string.setup_badge_steps, completedSteps)
             tvSetupBadge.setBackgroundResource(R.drawable.bg_pill_yellow)
             tvSetupBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_yellow))
+            tvSetupBadge.visibility = View.VISIBLE
             tvSetupTitle.text = getString(R.string.setup_title)
+            tvSetupSubtitle.visibility = View.GONE
         }
     }
 
@@ -606,18 +1122,21 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         val anyPortUp = status.login3000 || status.game4000 || status.admin || status.cdn
         if (status.allUp) {
             tvServerStatus.text = getString(R.string.status_running)
-            tvServerStatus.setBackgroundResource(R.drawable.bg_pill_green)
-            tvServerStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_green_text))
+            tvServerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            dotTopStatus.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_green_text))
+            dotDeckState.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_green_text))
             tvServerSubtitle.text = getString(R.string.server_hint_ready)
         } else if (anyPortUp) {
             tvServerStatus.text = getString(R.string.status_partial)
-            tvServerStatus.setBackgroundResource(R.drawable.bg_pill_yellow)
             tvServerStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_yellow))
+            dotTopStatus.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_yellow))
+            dotDeckState.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_yellow))
             tvServerSubtitle.text = getString(R.string.server_hint_partial)
         } else {
             tvServerStatus.text = getString(R.string.status_stopped)
-            tvServerStatus.setBackgroundResource(R.drawable.bg_pill_neutral)
             tvServerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            dotTopStatus.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_muted))
+            dotDeckState.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_muted))
             tvServerSubtitle.text = getString(R.string.server_hint_stopped)
         }
 
@@ -625,22 +1144,50 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
             when {
                 status.admin -> {
                     btnStartServer.visibility = View.GONE
+                    tvStartHelper.visibility = View.GONE
+                    btnOpenGame.visibility = View.VISIBLE
+                    rowRunningSecondary.visibility = View.VISIBLE
                     btnOpenAdmin.visibility = View.VISIBLE
                     btnStopServer.visibility = View.VISIBLE
-                    styleSolidButton(btnOpenAdmin, R.color.accent_primary, R.color.text_primary, enabled = true)
-                    styleSolidButton(btnStopServer, R.color.accent_red, R.color.text_primary, enabled = true)
+                    styleSolidButton(btnOpenGame, R.color.btn_primary_bg, R.color.btn_primary_fg, enabled = true)
+                    styleOutlinedButton(
+                        btnOpenAdmin,
+                        R.color.bg_surface_alt,
+                        R.color.border_subtle,
+                        R.color.text_primary,
+                        enabled = true,
+                    )
+                    styleOutlinedButton(
+                        btnStopServer,
+                        R.color.accent_red_bg,
+                        R.color.accent_red_border,
+                        R.color.accent_red_text,
+                        enabled = true,
+                    )
                 }
                 anyPortUp -> {
                     btnStartServer.visibility = View.GONE
+                    tvStartHelper.visibility = View.GONE
+                    btnOpenGame.visibility = View.GONE
+                    rowRunningSecondary.visibility = View.VISIBLE
                     btnOpenAdmin.visibility = View.GONE
                     btnStopServer.visibility = View.VISIBLE
-                    styleSolidButton(btnStopServer, R.color.accent_red, R.color.text_primary, enabled = true)
+                    styleOutlinedButton(
+                        btnStopServer,
+                        R.color.accent_red_bg,
+                        R.color.accent_red_border,
+                        R.color.accent_red_text,
+                        enabled = true,
+                    )
                 }
                 else -> {
                     btnStartServer.visibility = View.VISIBLE
+                    tvStartHelper.visibility = View.VISIBLE
+                    btnOpenGame.visibility = View.GONE
+                    rowRunningSecondary.visibility = View.GONE
                     btnOpenAdmin.visibility = View.GONE
                     btnStopServer.visibility = View.GONE
-                    styleSolidButton(btnStartServer, R.color.accent_primary, R.color.text_primary, enabled = true)
+                    styleSolidButton(btnStartServer, R.color.btn_primary_bg, R.color.btn_primary_fg, enabled = true)
                 }
             }
         }
@@ -654,15 +1201,15 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         isUp: Boolean,
     ) {
         if (isUp) {
-            pill.setBackgroundResource(R.drawable.bg_pill_green)
+            pill.setBackgroundColor(android.graphics.Color.TRANSPARENT)
             dot.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_green_text))
             label.text = serviceName
-            label.setTextColor(ContextCompat.getColor(this, R.color.accent_green_text))
+            label.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
         } else {
-            pill.setBackgroundResource(R.drawable.bg_pill_neutral)
-            dot.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_muted))
+            pill.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            dot.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.border_strong))
             label.text = serviceName
-            label.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            label.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
         }
     }
 
@@ -767,7 +1314,10 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
                     .setView(vScroll)
                     .setNeutralButton(R.string.dialog_copy_log) { _, _ ->
                         val pin = prefs.getOrCreateAdminPin()
-                        val sanitized = if (pin.isNotBlank()) content.replace(pin, "••••••") else content
+                        val sanitized = LogExporter.sanitizeLogText(
+                            content,
+                            listOfNotNull(pin.takeIf { it.isNotBlank() }),
+                        )
                         copyToClipboard("Server Logs", sanitized)
                     }
                     .setPositiveButton(R.string.dialog_close, null)
@@ -839,9 +1389,24 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
     }
 
     private fun tailLines(file: File, maxLines: Int): String {
+        if (maxLines <= 0) return ""
         return try {
-            val lines = file.readLines(Charsets.UTF_8)
-            lines.takeLast(maxLines).joinToString("\n")
+            RandomAccessFile(file, "r").use { raf ->
+                val length = raf.length()
+                if (length <= 0L) return ""
+                val startPos = maxOf(0L, length - 64L * 1024L)
+                val toRead = (length - startPos).toInt()
+                val bytes = ByteArray(toRead)
+                raf.seek(startPos)
+                raf.readFully(bytes)
+                val raw = bytes.toString(Charsets.UTF_8)
+                val aligned = if (startPos > 0L) {
+                    raw.substringAfter('\n', missingDelimiterValue = raw)
+                } else {
+                    raw
+                }
+                aligned.lines().takeLast(maxLines).joinToString("\n")
+            }
         } catch (e: Exception) {
             "Failed to read ${file.name}: ${e.message}"
         }
@@ -853,15 +1418,12 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
             showStatusBanner("Update address rejected: please use an https:// link.", status = BannerStatus.ERROR)
             return
         }
-        val pubKey = etEd25519PubKey.text.toString().trim()
-        prefs.setEd25519PublicKey(pubKey)
         updateOtaBadge()
-        val sigStatus = if (Ed25519Verifier.isEnabled(pubKey)) "enabled" else "off"
-        showStatusBanner("Online update settings saved (signature check: $sigStatus).", status = BannerStatus.SUCCESS)
+        showStatusBanner("Online update settings saved.", status = BannerStatus.SUCCESS)
     }
 
     private fun updateOtaBadge() {
-        val configured = prefs.getCustomManifestUrl().isNotBlank() || prefs.getEd25519PublicKey().isNotBlank()
+        val configured = prefs.getCustomManifestUrl().isNotBlank()
         if (configured) {
             tvOtaBadge.text = getString(R.string.ota_configured)
             tvOtaBadge.setBackgroundResource(R.drawable.bg_pill_green)
@@ -1018,7 +1580,6 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         gameBundleManager.setRegion(region)
         lastGameSnapshot = null
         updateRegionSelection()
-        btnOpenGame.text = getString(R.string.btn_open_game) + " (" + region.label + ")"
         tvRegionHint.text = "Checking ${region.label} (${region.packageName})…"
         showStatusBanner("Region switched to ${region.label} (${region.packageName}).")
         refreshGameBundleStatusAsync()
@@ -1028,20 +1589,31 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         val active = gameBundleManager.activeRegion
         styleRegionButton(btnRegionAsia, selected = active == GameRegion.ASIA)
         styleRegionButton(btnRegionUs, selected = active == GameRegion.US)
-        btnOpenGame.text = getString(R.string.btn_open_game) + " (" + active.label + ")"
+        btnOpenGame.text = getString(R.string.btn_open_game)
+    }
+
+    private fun isDarkModeActive(): Boolean {
+        val uiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return uiMode == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun updateThemeToggleIcon() {
+        btnToggleTheme.setImageResource(
+            if (isDarkModeActive()) R.drawable.ic_theme_light else R.drawable.ic_theme_dark,
+        )
     }
 
     private fun styleRegionButton(btn: MaterialButton, selected: Boolean) {
         btn.alpha = 1.0f
         btn.backgroundTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(this, if (selected) R.color.accent_primary else R.color.bg_surface_alt),
+            ContextCompat.getColor(this, if (selected) R.color.bg_surface else android.R.color.transparent),
         )
         btn.strokeColor = ColorStateList.valueOf(
-            ContextCompat.getColor(this, if (selected) R.color.accent_primary else R.color.border_subtle),
+            ContextCompat.getColor(this, if (selected) R.color.border_strong else android.R.color.transparent),
         )
-        btn.strokeWidth = resources.displayMetrics.density.toInt().coerceAtLeast(1)
+        btn.strokeWidth = if (selected) resources.displayMetrics.density.toInt().coerceAtLeast(1) else 0
         btn.setTextColor(
-            ContextCompat.getColor(this, if (selected) R.color.text_primary else R.color.text_secondary),
+            ContextCompat.getColor(this, if (selected) R.color.text_primary else R.color.text_muted),
         )
     }
 
@@ -1172,7 +1744,7 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
 
             when {
                 !hasBackup -> {
-                    styleSolidButton(btnBackupLogic, R.color.accent_primary, R.color.text_primary, enabled = true)
+                    styleSolidButton(btnBackupLogic, R.color.btn_primary_bg, R.color.btn_primary_fg, enabled = true)
                     styleSolidButton(btnPatchOffline, R.color.bg_surface_alt, R.color.text_secondary, enabled = true)
                     styleOutlinedButton(
                         btnRestoreLogic,
@@ -1184,7 +1756,7 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
                 }
                 !isOffline -> {
                     styleSolidButton(btnBackupLogic, R.color.bg_surface_alt, R.color.text_secondary, enabled = true)
-                    styleSolidButton(btnPatchOffline, R.color.accent_green, R.color.text_primary, enabled = true)
+                    styleSolidButton(btnPatchOffline, R.color.btn_primary_bg, R.color.btn_primary_fg, enabled = true)
                     styleOutlinedButton(
                         btnRestoreLogic,
                         R.color.bg_surface_alt,
@@ -1199,7 +1771,7 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
                     styleOutlinedButton(
                         btnRestoreLogic,
                         R.color.accent_yellow_bg,
-                        R.color.accent_yellow,
+                        R.color.accent_yellow_border,
                         R.color.accent_yellow,
                         enabled = true,
                     )

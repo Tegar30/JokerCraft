@@ -6,8 +6,8 @@
     android:background="@color/bg_surface"
     android:orientation="vertical"
     android:paddingHorizontal="16dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="18dp">
+    android:paddingTop="12dp"
+    android:paddingBottom="20dp">
 
     <!-- Drag handle -->
     <View
@@ -15,7 +15,7 @@
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginBottom="12dp"
-        android:background="@drawable/bg_pill_neutral" />
+        android:background="@drawable/bg_handle" />
 
     <!-- Header -->
     <LinearLayout
@@ -28,10 +28,10 @@
             android:id="@+id/tvResourceCheckTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
             android:text="@string/resource_check_title"
             android:textColor="@color/text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textSize="16sp" />
 
         <TextView
             android:id="@+id/tvResourceCheckRegion"
@@ -40,11 +40,10 @@
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_pill_neutral"
             android:paddingHorizontal="8dp"
-            android:paddingVertical="3dp"
+            android:paddingVertical="4dp"
             android:text="@string/region_asia"
-            android:textColor="@color/accent_primary_light"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
 
         <View
             android:layout_width="0dp"
@@ -57,7 +56,7 @@
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/dialog_close"
-            android:padding="10dp"
+            android:padding="12dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_close"
             app:tint="@color/text_secondary" />
@@ -76,12 +75,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_pill_green"
-            android:paddingHorizontal="10dp"
+            android:fontFamily="monospace"
+            android:fontFeatureSettings="tnum"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp"
             android:text="OK: 0"
             android:textColor="@color/accent_green_text"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/tvSummaryWarn"
@@ -89,12 +89,13 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_pill_yellow"
-            android:paddingHorizontal="10dp"
+            android:fontFamily="monospace"
+            android:fontFeatureSettings="tnum"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp"
             android:text="WARN: 0"
             android:textColor="@color/accent_yellow"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/tvSummaryFail"
@@ -102,12 +103,13 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_pill_red"
-            android:paddingHorizontal="10dp"
+            android:fontFamily="monospace"
+            android:fontFeatureSettings="tnum"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp"
             android:text="FAIL: 0"
             android:textColor="@color/accent_red_text"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <View
             android:layout_width="0dp"
@@ -118,31 +120,32 @@
             android:id="@+id/tvCheckModeBadge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:fontFamily="monospace"
             android:text=""
             android:textColor="@color/text_muted"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Audit status note (shown when audit is pending or bundle is v0.5.2) -->
+    <!-- Audit status note -->
     <TextView
         android:id="@+id/tvAuditStatusNote"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/bg_pin_box"
-        android:paddingHorizontal="10dp"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_pill_yellow"
+        android:paddingHorizontal="12dp"
         android:paddingVertical="8dp"
         android:text=""
         android:textColor="@color/accent_yellow"
         android:textSize="12sp"
         android:visibility="gone" />
 
-    <!-- Progress section (shown during checks) -->
+    <!-- Progress section -->
     <LinearLayout
         android:id="@+id/layoutCheckProgress"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:orientation="vertical"
         android:visibility="gone">
 
@@ -150,16 +153,16 @@
             android:id="@+id/progressResourceCheck"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="6dp"
+            android:layout_height="4dp"
             android:max="100"
             android:progress="0"
-            android:progressTint="@color/accent_primary_light" />
+            android:progressTint="@color/accent_primary" />
 
         <TextView
             android:id="@+id/tvResourceCheckProgress"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="8dp"
             android:text="@string/resource_check_running"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
@@ -170,7 +173,7 @@
         android:id="@+id/scrollResourceItems"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:layout_weight="1"
         android:fillViewport="false"
         android:minHeight="160dp">
@@ -187,74 +190,78 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="16dp"
         android:orientation="horizontal">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRunStandardCheck"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
-            android:layout_height="46dp"
-            android:layout_marginEnd="6dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:maxLines="1"
             android:text="@string/btn_check_standard"
             android:textColor="@color/text_primary"
-            app:cornerRadius="10dp"
+            app:cornerRadius="8dp"
             app:strokeColor="@color/border_subtle"
             app:strokeWidth="1dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRunFullCheck"
             android:layout_width="0dp"
-            android:layout_height="46dp"
-            android:layout_marginStart="6dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:maxLines="1"
             android:text="@string/btn_check_full"
-            android:textColor="@color/text_primary"
-            app:backgroundTint="@color/accent_primary"
-            app:cornerRadius="10dp" />
+            android:textColor="@color/btn_primary_fg"
+            app:backgroundTint="@color/btn_primary_bg"
+            app:cornerRadius="8dp" />
     </LinearLayout>
 
-    <!-- Cancel button (visible only while Full Check is running) -->
+    <!-- Cancel button -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnCancelResourceCheck"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="48dp"
         android:layout_marginTop="8dp"
+        android:fontFamily="sans-serif-medium"
         android:insetTop="0dp"
         android:insetBottom="0dp"
         android:text="@string/btn_cancel_check"
-        android:textColor="@color/text_primary"
+        android:textColor="#FFFFFF"
         android:visibility="gone"
         app:backgroundTint="@color/accent_red"
-        app:cornerRadius="10dp" />
+        app:cornerRadius="8dp" />
 
     <!-- Copy sanitized report -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnCopyResourceReport"
         style="@style/Widget.Material3.Button.OutlinedButton"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="48dp"
         android:layout_marginTop="8dp"
         android:enabled="false"
+        android:fontFamily="sans-serif-medium"
         android:insetTop="0dp"
         android:insetBottom="0dp"
         android:text="@string/btn_copy_report"
-        android:textColor="@color/accent_blue"
-        app:cornerRadius="10dp"
+        android:textColor="@color/text_primary"
+        app:cornerRadius="8dp"
         app:icon="@drawable/ic_copy"
         app:iconGravity="textStart"
-        app:iconPadding="6dp"
+        app:iconPadding="8dp"
         app:iconSize="16dp"
-        app:iconTint="@color/accent_blue"
+        app:iconTint="@color/text_secondary"
         app:strokeColor="@color/border_subtle"
         app:strokeWidth="1dp" />
 

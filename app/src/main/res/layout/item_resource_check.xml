@@ -5,7 +5,7 @@
     android:layout_marginBottom="8dp"
     android:background="@drawable/bg_pin_box"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -18,14 +18,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_pill_green"
-            android:minWidth="46dp"
+            android:fontFamily="monospace"
             android:gravity="center"
-            android:paddingHorizontal="6dp"
+            android:minWidth="48dp"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="2dp"
             android:text="OK"
             android:textColor="@color/accent_green_text"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/tvItemTitle"
@@ -33,10 +33,10 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
+            android:fontFamily="sans-serif-medium"
             android:text=""
             android:textColor="@color/text_primary"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <TextView

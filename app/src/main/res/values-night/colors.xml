@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Natural Dark Mode: Neutral Graphite + subtle Aviation Brass accent -->
+    <color name="bg_base">#141415</color>
+    <color name="bg_surface">#19191B</color>
+    <color name="bg_surface_alt">#232325</color>
+    <color name="bg_header">#0F0F10</color>
+    <color name="border_subtle">#2C2C30</color>
+    <color name="border_strong">#3F3F46</color>
+
+    <!-- Text -->
+    <color name="text_primary">#EDEDED</color>
+    <color name="text_secondary">#A1A1A6</color>
+    <color name="text_muted">#8E8E95</color>
+
+    <!-- High-contrast Monochrome Primary Controls -->
+    <color name="btn_primary_bg">#EDEDED</color>
+    <color name="btn_primary_fg">#141415</color>
+
+    <!-- Subtle Aviation Brass/Amber Accent (derived from cockpit icon) -->
+    <color name="accent_primary">#D49B38</color>
+    <color name="accent_primary_light">#E5B356</color>
+
+    <!-- Semantic Status Accents (toned for graphite dark surfaces) -->
+    <color name="accent_green">#2E8B57</color>
+    <color name="accent_green_border">#244535</color>
+    <color name="accent_green_text">#4CC38A</color>
+    <color name="accent_green_bg">#15251D</color>
+
+    <color name="accent_yellow">#E5B356</color>
+    <color name="accent_yellow_border">#4A391E</color>
+    <color name="accent_yellow_bg">#261E11</color>
+
+    <color name="accent_red">#C93B3F</color>
+    <color name="accent_red_border">#52262A</color>
+    <color name="accent_red_text">#EE7A7D</color>
+    <color name="accent_red_bg">#291618</color>
+
+    <!-- Neutralized secondary chrome tokens -->
+    <color name="accent_blue">#EDEDED</color>
+    <color name="accent_orange">#E5B356</color>
+
+    <!-- Compatibility Aliases (referenced by Kotlin/existing resources) -->
+    <color name="status_ok">@color/accent_green_text</color>
+    <color name="status_warn">@color/accent_yellow</color>
+    <color name="brand_primary">@color/btn_primary_bg</color>
+    <color name="brand_on_primary">@color/btn_primary_fg</color>
+    <color name="surface_bg">@color/bg_base</color>
+    <color name="card_bg">@color/bg_surface</color>
+</resources>

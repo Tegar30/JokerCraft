@@ -27,13 +27,21 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
 
     override fun targetExists(path: String?): Boolean {
         if (path.isNullOrBlank()) return false
-        return File(path).isFile
+        return try {
+            File(path).isFile
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     override fun getTargetSize(path: String?): Long {
         if (path.isNullOrBlank()) return -1L
-        val file = File(path)
-        return if (file.isFile) file.length() else -1L
+        return try {
+            val file = File(path)
+            if (file.isFile) file.length() else -1L
+        } catch (_: Throwable) {
+            -1L
+        }
     }
 
     override fun getTargetSha256(path: String?): String {
@@ -58,13 +66,13 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
 
     override fun readTargetChunk(path: String?, offset: Long, length: Int): ByteArray? {
         if (path.isNullOrBlank()) return null
-        val file = File(path)
-        if (!file.isFile || offset < 0L) return null
-        val totalLen = file.length()
-        if (offset >= totalLen) return ByteArray(0)
-        val clampedLen = length.coerceIn(1, MAX_CHUNK_BYTES)
-        val toRead = minOf(clampedLen.toLong(), totalLen - offset).toInt()
         return try {
+            val file = File(path)
+            if (!file.isFile || offset < 0L) return null
+            val totalLen = file.length()
+            if (offset >= totalLen) return ByteArray(0)
+            val clampedLen = length.coerceIn(1, MAX_CHUNK_BYTES)
+            val toRead = minOf(clampedLen.toLong(), totalLen - offset).toInt()
             RandomAccessFile(file, "r").use { raf ->
                 raf.seek(offset)
                 val out = ByteArray(toRead)
@@ -207,7 +215,11 @@ class ShizukuFileUserService : IShizukuFileService.Stub {
     }
 
     override fun listRelativeFilesGzip(rootDir: String?): ByteArray {
-        return FileTreeLister.listRelativeFilesGzip(rootDir)
+        return try {
+            FileTreeLister.listRelativeFilesGzip(rootDir)
+        } catch (_: Throwable) {
+            ByteArray(0)
+        }
     }
 
     override fun destroy() {

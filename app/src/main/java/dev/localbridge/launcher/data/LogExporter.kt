@@ -36,14 +36,20 @@ object LogExporter {
     private val AUTHORIZATION_HEADER_REGEX = Regex(
         """(?im)^(\s*Authorization\s*:\s*)(.+)$""",
     )
+    private val BEARER_TOKEN_REGEX = Regex(
+        """(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+""",
+    )
     private val COOKIE_HEADER_REGEX = Regex(
         """(?im)^(\s*(?:Set-)?Cookie\s*:\s*)(.+)$""",
+    )
+    private val INLINE_COOKIE_REGEX = Regex(
+        """(?i)\b((?:Set-)?Cookie)(\s*[:=]\s*)[^\r\n]+""",
     )
     private val KV_SECRET_REGEX = Regex(
         """(?i)\b(did|token|open_id|sSessionKey|session_key|admin_sid|ACE_ADMIN_PIN|Cookie|Set-Cookie|Authorization|initAccountID|initAccountToken)\b(\s*[:=]\s*)(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s,;\]\}"'\r\n]+))""",
     )
     private val JSON_SECRET_REGEX = Regex(
-        """(?i)"(did|token|open_id|sSessionKey|session_key|admin_sid|ACE_ADMIN_PIN|cookie|authorization|initAccountID|initAccountToken|pin)"(\s*:\s*)"([^"\r\n]*)"""",
+        """(?i)"(did|token|open_id|sSessionKey|session_key|admin_sid|ACE_ADMIN_PIN|cookie|set-cookie|authorization|initAccountID|initAccountToken|pin)"(\s*:\s*)"([^"\r\n]*)"""",
     )
     private val PIN_VALUE_REGEX = Regex(
         """(?i)(\b(?:admin[_\s-]*)?pin\b(?:\s*(?:is|:|=)\s*))(?:"(\d{4,8})"|'(\d{4,8})'|(\d{4,8}))""",
@@ -64,11 +70,15 @@ object LogExporter {
         }
 
         text = AUTHORIZATION_HEADER_REGEX.replace(text) { m -> "${m.groupValues[1]}$REDACTED" }
+        text = BEARER_TOKEN_REGEX.replace(text) { "Bearer $REDACTED" }
         text = COOKIE_HEADER_REGEX.replace(text) { m -> "${m.groupValues[1]}$REDACTED" }
-        text = ADMIN_SID_COOKIE_REGEX.replace(text) { m -> "${m.groupValues[1]}=$REDACTED" }
         text = JSON_SECRET_REGEX.replace(text) { m ->
             "\"${m.groupValues[1]}\"${m.groupValues[2]}\"$REDACTED\""
         }
+        text = INLINE_COOKIE_REGEX.replace(text) { m ->
+            "${m.groupValues[1]}${m.groupValues[2]}$REDACTED"
+        }
+        text = ADMIN_SID_COOKIE_REGEX.replace(text) { m -> "${m.groupValues[1]}=$REDACTED" }
         text = KV_SECRET_REGEX.replace(text) { m ->
             val key = m.groupValues[1]
             val sep = m.groupValues[2]

@@ -194,6 +194,24 @@ class GameResourceChecker(
         val cancelled: Boolean = false,
     )
 
+    private fun safeCheckItem(
+        id: String,
+        title: String,
+        block: () -> CheckItem,
+    ): CheckItem {
+        return try {
+            block()
+        } catch (t: Throwable) {
+            CheckItem(
+                id = id,
+                title = title,
+                status = CheckStatus.WARN,
+                message = "Check failed unexpectedly: ${t.message ?: t.javaClass.simpleName}.",
+                details = mapOf("error_type" to t.javaClass.simpleName),
+            )
+        }
+    }
+
     private fun runStandardChecksInternal(
         region: GameRegion,
         activeCodeDir: File,
@@ -203,55 +221,98 @@ class GameResourceChecker(
         onProgress: (percent: Int, stepLabel: String) -> Unit = { _, _ -> },
     ): StandardRunOutcome {
         val items = mutableListOf<CheckItem>()
-        val backendStatus = backend.checkStatus()
+        val backendStatus = try {
+            backend.checkStatus()
+        } catch (t: Throwable) {
+            items.add(
+                CheckItem(
+                    id = "shizuku_status",
+                    title = "File Access Status",
+                    status = CheckStatus.WARN,
+                    message = "Failed to check file access status: ${t.message ?: t.javaClass.simpleName}.",
+                    details = mapOf("error_type" to t.javaClass.simpleName),
+                ),
+            )
+            ShizukuStatus.NOT_RUNNING
+        }
         val backendReady = isBackendReady(backendStatus)
 
         // 1. realversion.xml (informational only; never force match 1.3.139.375.1 vs 1.3.143.375.1).
         onProgress(15, "Checking realversion.xml...")
         if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
-        items.add(checkRealVersionXml(region, backendReady))
+        items.add(
+            safeCheckItem("realversion_xml", "Game realversion.xml") {
+                checkRealVersionXml(region, backendReady)
+            },
+        )
 
         // 2. logic.unity3d & backup status via GameBundleManager.getSnapshot().
         onProgress(35, "Checking logic.unity3d & backup...")
         if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
-        val snapshot = bundleSnapshotProvider(region)
-        items.add(checkLogicBundle(snapshot))
+        items.add(
+            safeCheckItem("logic_bundle", "Game logic.unity3d & Backup") {
+                val snapshot = bundleSnapshotProvider(region)
+                checkLogicBundle(snapshot)
+            },
+        )
 
         // 3. Game addres.meta vs local cache copy.
         onProgress(55, "Checking MGRP addres.meta sync...")
         if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
         val localMetaFile = File(dataDir, region.mgrpCacheRelativePath())
-        items.add(checkMgrpMetaSync(region, backendReady, localMetaFile))
+        items.add(
+            safeCheckItem("mgrp_meta_sync", "MGRP addres.meta Sync") {
+                checkMgrpMetaSync(region, backendReady, localMetaFile)
+            },
+        )
 
         // 4. .part remnants scan: skip full device traversal in Standard mode so it stays fast on Android 11+.
         onProgress(75, if (includeAssetListing) "Scanning game assets for .part files..." else "Skipping full .part scan in Standard mode...")
         if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
-        val assetListing = if (includeAssetListing && backendReady) backend.listGameAssetFiles(region) else null
+        var assetListing: AssetFileListing? = null
         items.add(
-            if (includeAssetListing) {
-                checkPartRemnants(backendReady, assetListing)
-            } else {
-                CheckItem(
-                    id = "part_remnants",
-                    title = "Incomplete .part Files",
-                    status = CheckStatus.OK,
-                    message = "Skipped in Standard mode — run Full Check to scan all assets.",
-                    details = mapOf("skipped" to "true"),
-                )
+            safeCheckItem("part_remnants", "Incomplete .part Files") {
+                if (includeAssetListing) {
+                    val listing = if (backendReady) backend.listGameAssetFiles(region) else null
+                    assetListing = listing
+                    checkPartRemnants(backendReady, listing)
+                } else {
+                    CheckItem(
+                        id = "part_remnants",
+                        title = "Incomplete .part Files",
+                        status = CheckStatus.OK,
+                        message = "Skipped in Standard mode — run Full Check to scan all assets.",
+                        details = mapOf("skipped" to "true"),
+                    )
+                }
             },
         )
 
         // 5. Server core files in active/ + 4 ports.
         onProgress(85, "Checking server tables & ports...")
         if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
-        items.add(checkServerCoreFiles(activeCodeDir))
-        items.add(checkServerPorts(portsStatusProvider()))
+        items.add(
+            safeCheckItem("server_core_files", "Server Core Tables & Config") {
+                checkServerCoreFiles(activeCodeDir)
+            },
+        )
+        items.add(
+            safeCheckItem("server_ports", "Local Server Ports") {
+                checkServerPorts(portsStatusProvider())
+            },
+        )
 
         // 6. Local addres.meta case-duplicate scan (identical regex rule to check_ace_symptoms.py).
         onProgress(95, "Scanning local addres.meta...")
         if (isCancelled()) return StandardRunOutcome(items, null, null, cancelled = true)
-        val (dupItem, parsedMeta) = checkLocalMetaCaseDuplicates(region, localMetaFile)
-        items.add(dupItem)
+        var parsedMeta: MetaParseResult? = null
+        items.add(
+            safeCheckItem("mgrp_meta_case_duplicates", "addres.meta Case Duplicates") {
+                val (dupItem, meta) = checkLocalMetaCaseDuplicates(region, localMetaFile)
+                parsedMeta = meta
+                dupItem
+            },
+        )
 
         return StandardRunOutcome(items = items, localMeta = parsedMeta, assetListing = assetListing)
     }

@@ -1,22 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ACECRAFT Offline</string>
+    <string name="app_name">Jokercraft</string>
     <string name="notif_channel_name">Offline Server</string>
-    <string name="notif_channel_desc">Shows when the ACECRAFT Offline server is active</string>
-    <string name="notif_title">ACECRAFT Offline Active</string>
+    <string name="notif_channel_desc">Shows when the Jokercraft server is active</string>
+    <string name="notif_title">Jokercraft Active</string>
     <string name="notif_text">Local game server is running</string>
     <string name="action_stop">Stop</string>
 
     <!-- Header & Status -->
-    <string name="status_running">Running</string>
+    <string name="status_running">Server running</string>
     <string name="status_starting">Starting…</string>
-    <string name="status_stopped">Offline</string>
-    <string name="status_partial">Partial</string>
+    <string name="status_stopped">Server offline</string>
+    <string name="status_partial">Starting…</string>
+    <string name="cd_toggle_theme">Switch light or dark theme</string>
     <string name="cd_dismiss_banner">Dismiss status message</string>
 
     <!-- Quick Setup Card -->
-    <string name="setup_title">Quick Setup</string>
-    <string name="setup_ready_summary">Setup complete · Offline mode active</string>
+    <string name="setup_title">Setup</string>
+    <string name="setup_ready_summary">Game is ready for offline play</string>
+    <string name="setup_sub_ready">All 3 setup steps complete · Tap to manage</string>
     <string name="setup_manage">Manage</string>
     <string name="setup_hide">Hide</string>
     <string name="setup_badge_ready">Ready</string>
@@ -42,28 +44,44 @@
 
     <!-- Server Hero Card -->
     <string name="server_card_title">Offline Server</string>
-    <string name="server_hint_ready">Ready to play offline or edit your account</string>
-    <string name="server_hint_stopped">Start the server before opening the game</string>
-    <string name="server_hint_partial">Some services are still starting</string>
+    <string name="server_hint_ready">Ready to play</string>
+    <string name="server_hint_stopped">Offline</string>
+    <string name="server_hint_partial">Starting…</string>
+    <string name="server_start_helper">Start the local server before opening the game</string>
     <string name="port_login">Login</string>
     <string name="port_game">Game</string>
     <string name="port_admin">Admin</string>
     <string name="port_cdn">CDN 18082</string>
-    <string name="label_admin_pin">Admin PIN</string>
+    <string name="label_admin_pin">Account Manager PIN</string>
     <string name="cd_toggle_pin">Show or hide PIN</string>
     <string name="btn_copy">Copy</string>
-    <string name="btn_start_server">Start Offline Server</string>
-    <string name="btn_open_admin">Open Account Manager</string>
-    <string name="btn_open_game">Open Game</string>
-    <string name="btn_stop_server">Stop Server</string>
+    <string name="btn_start_server">Start Server</string>
+    <string name="btn_open_admin">Account Manager</string>
+    <string name="btn_open_game">Play Game</string>
+    <string name="btn_stop_server">Stop</string>
 
     <!-- Tools & Maintenance Card -->
-    <string name="tools_card_title">Tools &amp; Maintenance</string>
-    <string name="btn_battery">Background Mode</string>
-    <string name="btn_view_logs">View Logs</string>
-    <string name="btn_export_logs">Export Logs</string>
-    <string name="btn_check_resources">Check Resources</string>
-    <string name="export_logs_hint">Exports sanitized launcher and server logs (not Unity game logcat).</string>
+    <string name="tools_card_title">Help &amp; Tools</string>
+    <string name="btn_battery">Keep Running in Background</string>
+    <string name="btn_view_logs">Server Logs</string>
+    <string name="btn_export_logs">Share Debug Log</string>
+    <string name="btn_check_resources">Check Game Files</string>
+    <string name="btn_check_updates">Check for Updates</string>
+    <string name="tools_sub_battery">Stops Android from closing the server</string>
+    <string name="tools_sub_logs">View recent activity and errors</string>
+    <string name="tools_sub_resources">Fix issues if the game won\'t start</string>
+    <string name="tools_sub_export">Safe log export without your PIN</string>
+    <string name="tools_sub_updates">Check GitHub Releases for new versions</string>
+    <string name="update_badge_new">New</string>
+    <string name="update_dialog_title">Update Available</string>
+    <string name="update_btn_apk">Update APK</string>
+    <string name="update_btn_server">Update Server</string>
+    <string name="update_btn_later">Later</string>
+    <string name="update_downloading_title">Downloading Update</string>
+    <string name="update_install_perm_title">Allow App Installation</string>
+    <string name="update_install_perm_msg">Enable \"Install unknown apps\" for Jokercraft to install the verified APK update.</string>
+    <string name="update_install_perm_open">Open Settings</string>
+    <string name="export_logs_hint">Exports sanitized launcher and server logs (not Unity game logcat)</string>
     <string name="export_logs_chooser_title">Share Sanitized Logs</string>
 
     <!-- Resource Check Bottom Sheet -->
@@ -83,7 +101,7 @@
     <string name="resource_check_done">Done</string>
     <string name="resource_check_error">Check failed: %1$s</string>
     <string name="btn_check_standard">Re-run Standard</string>
-    <string name="btn_check_full">Full Check (~14k)</string>
+    <string name="btn_check_full">Full Check</string>
     <string name="btn_cancel_check">Cancel Check</string>
     <string name="btn_copy_report">Copy Report</string>
     <string name="resource_check_report_copied">Sanitized report copied</string>
@@ -91,13 +109,11 @@
     <string name="resource_check_audit_pending_server">Admin data audit pending for %1$s: start or restart the offline server to generate data_audit_latest.json.</string>
 
     <!-- OTA Card -->
-    <string name="ota_card_title">Advanced: Online Updates</string>
+    <string name="ota_card_title">Online Updates</string>
     <string name="ota_disabled">Off</string>
     <string name="ota_configured">Active</string>
     <string name="hint_manifest_url">Update Manifest URL</string>
     <string name="helper_manifest_url">HTTPS address (https://…)</string>
-    <string name="hint_pub_key">Verification Key (Optional)</string>
-    <string name="helper_pub_key">Base64 or Hex key; leave empty to disable</string>
     <string name="btn_save_ota">Save Update Settings</string>
     <string name="cd_toggle_ota">Expand or collapse online update settings</string>
 

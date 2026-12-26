@@ -98,6 +98,9 @@ jobs:
             exit 1
           fi
 
+      - name: Run Kotlin unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Build Release APK
         if: steps.sign_check.outputs.has_release == 'true'
         env:

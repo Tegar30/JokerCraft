@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.LocalServerLauncher" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">@color/accent_primary</item>
-        <item name="colorOnPrimary">@color/text_primary</item>
+    <style name="Theme.LocalServerLauncher" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/btn_primary_bg</item>
+        <item name="colorOnPrimary">@color/btn_primary_fg</item>
         <item name="colorPrimaryContainer">@color/bg_surface_alt</item>
-        <item name="colorOnPrimaryContainer">@color/accent_primary_light</item>
-        <item name="colorSecondary">@color/accent_primary_light</item>
+        <item name="colorOnPrimaryContainer">@color/text_primary</item>
+        <item name="colorSecondary">@color/accent_primary</item>
         <item name="colorOnSecondary">@color/bg_base</item>
         <item name="colorSecondaryContainer">@color/bg_surface_alt</item>
         <item name="colorOnSecondaryContainer">@color/text_primary</item>
         <item name="colorError">@color/accent_red</item>
-        <item name="colorOnError">@color/text_primary</item>
+        <item name="colorOnError">#FFFFFF</item>
         <item name="colorSurface">@color/bg_surface</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorSurfaceVariant">@color/bg_surface_alt</item>
@@ -19,15 +19,15 @@
 
         <item name="android:colorBackground">@color/bg_base</item>
         <item name="android:windowBackground">@color/bg_base</item>
-        <item name="android:statusBarColor">@color/bg_base</item>
+        <item name="android:statusBarColor">@color/bg_header</item>
         <item name="android:navigationBarColor">@color/bg_base</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
 
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorHint">@color/text_muted</item>
 
-        <item name="colorControlNormal">@color/border_subtle</item>
-        <item name="colorControlActivated">@color/accent_primary_light</item>
+        <item name="colorControlNormal">@color/border_strong</item>
+        <item name="colorControlActivated">@color/accent_primary</item>
     </style>
 </resources>

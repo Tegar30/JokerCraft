@@ -7,6 +7,7 @@ import android.content.DialogInterface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.TransactionTooLargeException
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -30,6 +31,7 @@ import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.service.ServerForegroundService
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -105,7 +107,7 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         btnCancel?.setOnClickListener {
             cancelFlag.set(true)
             clearWatchdog()
-            tvProgressLabel?.text = getString(R.string.resource_check_cancelling)
+            tvProgressLabel?.text = if (isAdded) getString(R.string.resource_check_cancelling) else ""
             btnCancel?.isEnabled = false
             val cancelledRunId = activeRunId.get()
             if (isCheckRunning) {
@@ -172,7 +174,19 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         val appContext = context?.applicationContext ?: return
         val region = selectedRegion
         // Build checker before entering background thread so no Activity reference is captured.
-        val checker = host.provideResourceChecker(region)
+        val checker = try {
+            host.provideResourceChecker(region)
+        } catch (t: Throwable) {
+            if (isAdded && view != null) {
+                setRunningUi(running = false, mode = mode)
+                tvProgressLabel?.text = getString(
+                    R.string.resource_check_error,
+                    t.message ?: t.javaClass.simpleName,
+                )
+                layoutProgress?.visibility = View.VISIBLE
+            }
+            return
+        }
         val activeCodeDir = File(appContext.filesDir, "server_code/active")
         val dataDir = File(appContext.filesDir, "user_data")
         val logsDir = File(appContext.filesDir, "logs")
@@ -199,61 +213,85 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
             mainHandler.postDelayed(watchdog, STANDARD_WATCHDOG_TIMEOUT_MS)
         }
 
-        checkExecutor.execute {
-            try {
-                // Opportunistically request a fresh snapshot if server is live and script exists.
-                if (File(activeCodeDir, "admin_data_audit.py").isFile) {
-                    val cacheFile = File(dataDir, GameResourceChecker.DATA_AUDIT_CACHE_FILE)
-                    if (!cacheFile.isFile && PortProbe.checkAll().allUp) {
-                        ServerForegroundService.requestDataAudit(appContext)
+        try {
+            checkExecutor.execute {
+                try {
+                    // Opportunistically request a fresh snapshot if server is live and script exists.
+                    if (File(activeCodeDir, "admin_data_audit.py").isFile) {
+                        val cacheFile = File(dataDir, GameResourceChecker.DATA_AUDIT_CACHE_FILE)
+                        if (!cacheFile.isFile && PortProbe.checkAll().allUp) {
+                            ServerForegroundService.requestDataAudit(appContext)
+                        }
+                    }
+
+                    val report = when (mode) {
+                        ResourceCheckMode.STANDARD -> {
+                            checker.runStandardCheck(
+                                region = region,
+                                activeCodeDir = activeCodeDir,
+                                dataDir = dataDir,
+                                isCancelled = cancelFlag,
+                                onProgress = { pct, label -> postProgress(runId, pct, label) },
+                            )
+                        }
+                        ResourceCheckMode.FULL -> {
+                            checker.runFullCheck(
+                                region = region,
+                                activeCodeDir = activeCodeDir,
+                                dataDir = dataDir,
+                                isCancelled = cancelFlag,
+                                onProgress = { pct, label -> postProgress(runId, pct, label) },
+                            )
+                        }
+                    }
+
+                    if (runId != activeRunId.get()) return@execute
+                    val rendered = GameResourceChecker.renderReportText(report)
+                    lastReportText = rendered
+                    saveLastReportToCache(logsDir, rendered)
+
+                    mainHandler.post {
+                        if (runId != activeRunId.get()) return@post
+                        clearWatchdog()
+                        isCheckRunning = false
+                        if (!isAdded || view == null) return@post
+                        setRunningUi(running = false, mode = mode)
+                        renderReport(report)
+                        updateAuditNote(region)
+                    }
+                } catch (t: Throwable) {
+                    mainHandler.post {
+                        if (runId != activeRunId.get()) return@post
+                        clearWatchdog()
+                        isCheckRunning = false
+                        if (!isAdded || view == null) return@post
+                        setRunningUi(running = false, mode = mode)
+                        tvProgressLabel?.text = getString(R.string.resource_check_error, t.message ?: "unknown")
+                        layoutProgress?.visibility = View.VISIBLE
                     }
                 }
-
-                val report = when (mode) {
-                    ResourceCheckMode.STANDARD -> {
-                        checker.runStandardCheck(
-                            region = region,
-                            activeCodeDir = activeCodeDir,
-                            dataDir = dataDir,
-                            isCancelled = cancelFlag,
-                            onProgress = { pct, label -> postProgress(runId, pct, label) },
-                        )
-                    }
-                    ResourceCheckMode.FULL -> {
-                        checker.runFullCheck(
-                            region = region,
-                            activeCodeDir = activeCodeDir,
-                            dataDir = dataDir,
-                            isCancelled = cancelFlag,
-                            onProgress = { pct, label -> postProgress(runId, pct, label) },
-                        )
-                    }
-                }
-
-                if (runId != activeRunId.get()) return@execute
-                val rendered = GameResourceChecker.renderReportText(report)
-                lastReportText = rendered
-                saveLastReportToCache(logsDir, rendered)
-
-                mainHandler.post {
-                    if (runId != activeRunId.get()) return@post
-                    clearWatchdog()
-                    isCheckRunning = false
-                    if (!isAdded || view == null) return@post
-                    setRunningUi(running = false, mode = mode)
-                    renderReport(report)
-                    updateAuditNote(region)
-                }
-            } catch (t: Throwable) {
-                mainHandler.post {
-                    if (runId != activeRunId.get()) return@post
-                    clearWatchdog()
-                    isCheckRunning = false
-                    if (!isAdded || view == null) return@post
-                    setRunningUi(running = false, mode = mode)
-                    tvProgressLabel?.text = getString(R.string.resource_check_error, t.message ?: "unknown")
-                    layoutProgress?.visibility = View.VISIBLE
-                }
+            }
+        } catch (e: RejectedExecutionException) {
+            clearWatchdog()
+            isCheckRunning = false
+            if (isAdded && view != null) {
+                setRunningUi(running = false, mode = mode)
+                tvProgressLabel?.text = getString(
+                    R.string.resource_check_error,
+                    e.message ?: "executor stopped",
+                )
+                layoutProgress?.visibility = View.VISIBLE
+            }
+        } catch (t: Throwable) {
+            clearWatchdog()
+            isCheckRunning = false
+            if (isAdded && view != null) {
+                setRunningUi(running = false, mode = mode)
+                tvProgressLabel?.text = getString(
+                    R.string.resource_check_error,
+                    t.message ?: t.javaClass.simpleName,
+                )
+                layoutProgress?.visibility = View.VISIBLE
             }
         }
     }
@@ -287,6 +325,7 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun renderReport(report: ResourceCheckReport) {
+        val ctx = context ?: return
         tvSummaryOk?.text = getString(R.string.resource_check_ok_count, report.summary.okCount)
         tvSummaryWarn?.text = getString(R.string.resource_check_warn_count, report.summary.warnCount)
         tvSummaryFail?.text = getString(R.string.resource_check_fail_count, report.summary.failCount)
@@ -297,11 +336,14 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
         }
 
         val container = containerItems ?: return
-        val inflater = LayoutInflater.from(requireContext())
+        val inflater = LayoutInflater.from(ctx)
         container.removeAllViews()
 
         for (item in report.items) {
-            container.addView(buildItemView(inflater, container, item))
+            try {
+                container.addView(buildItemView(inflater, container, item))
+            } catch (_: Throwable) {
+            }
         }
         btnCopyReport?.isEnabled = !lastReportText.isNullOrBlank()
     }
@@ -374,9 +416,25 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
     private fun copyLastReportToClipboard() {
         val text = lastReportText ?: return
         val appContext = context?.applicationContext ?: return
-        val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("resource_check_report", text))
-        Toast.makeText(appContext, R.string.resource_check_report_copied, Toast.LENGTH_SHORT).show()
+        try {
+            val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return
+            cm.setPrimaryClip(ClipData.newPlainText("resource_check_report", text))
+            Toast.makeText(appContext, R.string.resource_check_report_copied, Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            showClipboardErrorToast(appContext)
+        } catch (_: TransactionTooLargeException) {
+            showClipboardErrorToast(appContext)
+        } catch (_: RuntimeException) {
+            showClipboardErrorToast(appContext)
+        }
+    }
+
+    private fun showClipboardErrorToast(appContext: Context) {
+        try {
+            Toast.makeText(appContext, "Could not copy report to clipboard.", Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun saveLastReportToCache(logsDir: File, sanitizedReport: String) {

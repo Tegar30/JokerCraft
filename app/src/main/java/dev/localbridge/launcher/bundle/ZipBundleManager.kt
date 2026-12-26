@@ -84,6 +84,15 @@ class ZipBundleManager internal constructor(
         return importZipStream(rawStream, displayName)
     }
 
+    fun importZipFile(file: File, displayName: String = file.name): ImportResult {
+        if (!file.isFile) {
+            throw IllegalArgumentException("ZIP file not found: ${file.name}")
+        }
+        return file.inputStream().use { stream ->
+            importZipStream(stream, displayName)
+        }
+    }
+
     internal fun importZipStream(rawStream: InputStream, displayName: String): ImportResult {
         ensureDirectories()
         stagingDir.deleteRecursively()
@@ -99,6 +108,10 @@ class ZipBundleManager internal constructor(
                     while (true) {
                         val entry = zis.nextEntry ?: break
                         val normName = validateSafeZipEntryName(entry.name)
+                        if (BundledServerExtractor.isProtectedPath(normName)) {
+                            zis.closeEntry()
+                            continue
+                        }
                         val target = File(stagingDir, normName)
                         val canonicalStaging = stagingDir.canonicalPath
                         val canonicalTarget = target.canonicalPath
@@ -180,19 +193,7 @@ class ZipBundleManager internal constructor(
 
         val backupCreated = backupSaveIfPresent()
 
-        val hadPrevious = activeDir.exists()
-        metadataStore.savePreviousBundleMetadata(currentMeta)
-        if (previousDir.exists()) {
-            previousDir.deleteRecursively()
-        }
-        if (activeDir.exists() && !activeDir.renameTo(previousDir)) {
-            activeDir.copyRecursively(previousDir, overwrite = true)
-            activeDir.deleteRecursively()
-        }
-        if (!stagingDir.renameTo(activeDir)) {
-            stagingDir.copyRecursively(activeDir, overwrite = true)
-            stagingDir.deleteRecursively()
-        }
+        val hadPrevious = swapStagingIntoActiveAtomic(currentMeta)
 
         val shaHex = md.digest().joinToString("") { "%02x".format(it) }
         val meta = BundleMetadata(
@@ -206,6 +207,42 @@ class ZipBundleManager internal constructor(
         )
         metadataStore.saveBundleMetadata(meta)
         return ImportResult(meta, backupCreated, hadPrevious)
+    }
+
+    private fun swapStagingIntoActiveAtomic(currentMeta: BundleMetadata?): Boolean {
+        val hadActive = activeDir.exists()
+        if (hadActive) {
+            metadataStore.savePreviousBundleMetadata(currentMeta)
+            if (previousDir.exists()) {
+                previousDir.deleteRecursively()
+            }
+            if (!activeDir.renameTo(previousDir)) {
+                activeDir.copyRecursively(previousDir, overwrite = true)
+                activeDir.deleteRecursively()
+            }
+        }
+
+        val moved = stagingDir.renameTo(activeDir) || runCatching {
+            stagingDir.copyRecursively(activeDir, overwrite = true)
+            stagingDir.deleteRecursively()
+            true
+        }.getOrDefault(false)
+
+        if (!moved) {
+            stagingDir.deleteRecursively()
+            if (activeDir.exists()) {
+                activeDir.deleteRecursively()
+            }
+            if (hadActive && previousDir.exists()) {
+                if (!previousDir.renameTo(activeDir)) {
+                    previousDir.copyRecursively(activeDir, overwrite = true)
+                    previousDir.deleteRecursively()
+                }
+                metadataStore.savePreviousBundleMetadata(null)
+            }
+            throw IllegalStateException("Failed to move staged server bundle into active directory.")
+        }
+        return hadActive
     }
 
     fun rollbackToPrevious(): Boolean {
@@ -294,10 +331,35 @@ class ZipBundleManager internal constructor(
         val saveFile = File(userDataDir, "offline_save.json")
         if (!saveFile.isFile) return false
         backupsDir.mkdirs()
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val backupFile = File(backupsDir, "offline_save.json.bak_$stamp")
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        var backupFile = File(backupsDir, "$SAVE_BACKUP_PREFIX$stamp")
+        var suffix = 1
+        while (backupFile.exists()) {
+            backupFile = File(backupsDir, "${SAVE_BACKUP_PREFIX}${stamp}_$suffix")
+            suffix++
+        }
         saveFile.copyTo(backupFile, overwrite = true)
+        pruneOldSaveBackups()
         return true
+    }
+
+    private fun pruneOldSaveBackups() {
+        val backups = backupsDir.listFiles { file ->
+            file.isFile && file.name.startsWith(SAVE_BACKUP_PREFIX)
+        }?.sortedWith(
+            compareByDescending<File> { it.lastModified() }.thenByDescending { it.name },
+        ) ?: return
+
+        if (backups.size > MAX_RETAINED_SAVE_BACKUPS) {
+            backups.drop(MAX_RETAINED_SAVE_BACKUPS).forEach { old ->
+                runCatching { old.delete() }
+            }
+        }
+    }
+
+    companion object {
+        private const val SAVE_BACKUP_PREFIX = "offline_save.json.bak_"
+        private const val MAX_RETAINED_SAVE_BACKUPS = 5
     }
 
     private fun validateSafeZipEntryName(rawName: String): String {

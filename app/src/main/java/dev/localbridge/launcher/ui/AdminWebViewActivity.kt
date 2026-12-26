@@ -94,6 +94,7 @@ class AdminWebViewActivity : AppCompatActivity() {
         }
 
         webView = findViewById(R.id.webViewAdmin)
+        webView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(this, R.color.bg_base))
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

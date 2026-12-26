@@ -21,6 +21,7 @@ import dev.localbridge.launcher.game.GameResourceChecker
 import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.ui.MainActivity
 import java.io.File
+import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -254,11 +255,7 @@ class ServerForegroundService : Service() {
     }
 
     private fun appendServiceLog(dataDir: File, line: String) {
-        try {
-            val logFile = File(dataDir, "launcher_service.log")
-            logFile.appendText("${System.currentTimeMillis()} $line\n", Charsets.UTF_8)
-        } catch (_: Exception) {
-        }
+        appendServiceLogLine(dataDir, line)
     }
 
     private fun clearLastStartError(dataDir: File) {
@@ -351,6 +348,8 @@ class ServerForegroundService : Service() {
         const val EXTRA_ADMIN_PORT = "dev.localbridge.launcher.extra.ADMIN_PORT"
         const val EXTRA_CDN_PORT = "dev.localbridge.launcher.extra.CDN_PORT"
         const val LAST_START_ERROR_FILE = "last_start_error.txt"
+        internal const val SERVICE_LOG_FILE = "launcher_service.log"
+        internal const val MAX_SERVICE_LOG_BYTES = 256L * 1024L
         private const val CHANNEL_ID = "local_server_channel"
         private const val NOTIFICATION_ID = 4101
         private const val WAKE_LOCK_TAG = "LocalServerLauncher::ServerWakeLock"
@@ -509,5 +508,49 @@ class ServerForegroundService : Service() {
 
         private fun escapeJsonString(value: String): String =
             value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+        internal fun appendServiceLogLine(
+            dataDir: File,
+            line: String,
+            maxBytes: Long = MAX_SERVICE_LOG_BYTES,
+            clockMs: () -> Long = { System.currentTimeMillis() },
+        ) {
+            try {
+                dataDir.mkdirs()
+                val logFile = File(dataDir, SERVICE_LOG_FILE)
+                logFile.appendText("${clockMs()} $line\n", Charsets.UTF_8)
+                val len = logFile.length()
+                if (maxBytes > 0L && len > maxBytes) {
+                    val keepTarget = maxOf(1L, maxBytes / 2L)
+                    val startOffset = maxOf(0L, len - keepTarget)
+                    val tailBytes = RandomAccessFile(logFile, "r").use { raf ->
+                        raf.seek(startOffset)
+                        val buf = ByteArray((len - startOffset).toInt())
+                        raf.readFully(buf)
+                        buf
+                    }
+                    val trimmedOffset = if (startOffset > 0L) {
+                        val nlIdx = tailBytes.indexOf('\n'.code.toByte())
+                        if (nlIdx in 0 until tailBytes.lastIndex) nlIdx + 1 else 0
+                    } else {
+                        0
+                    }
+                    val tmp = File.createTempFile(".${logFile.name}.", ".tmp", dataDir)
+                    try {
+                        tmp.outputStream().use { out ->
+                            out.write(tailBytes, trimmedOffset, tailBytes.size - trimmedOffset)
+                        }
+                        if (!tmp.renameTo(logFile)) {
+                            tmp.copyTo(logFile, overwrite = true)
+                            tmp.delete()
+                        }
+                    } catch (t: Throwable) {
+                        runCatching { tmp.delete() }
+                        throw t
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 }

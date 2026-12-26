@@ -40,3 +40,5 @@ dump_latest/
 addres.meta
 
 .kotlin/
+app/src/main/assets/server/ace_server_full.zip
+app/src/main/assets/server/server_meta.json

@@ -9,34 +9,31 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="56dp"
-        android:background="@color/bg_surface"
-        android:elevation="2dp"
+        android:layout_height="56dp"
+        android:background="@color/bg_header"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="4dp">
+        android:paddingHorizontal="12dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBackMain"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="48dp"
+            android:layout_height="40dp"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:maxLines="1"
             android:text="@string/webview_close"
-            android:textColor="@color/accent_primary_light"
-            app:cornerRadius="10dp" />
+            android:textColor="@color/text_secondary"
+            app:cornerRadius="8dp" />
 
         <LinearLayout
             android:id="@+id/pinToggleContainer"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_weight="1"
-            android:minHeight="48dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:contentDescription="@string/cd_toggle_pin"
@@ -50,17 +47,17 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
                 android:maxLines="1"
                 android:text="@string/webview_pin_hidden"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textSize="14sp" />
 
             <ImageView
                 android:id="@+id/ivToolbarPinEye"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:layout_marginStart="6dp"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginStart="8dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_visibility"
                 app:tint="@color/text_secondary" />
@@ -68,26 +65,33 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnToolbarCopyPin"
-            style="@style/Widget.Material3.Button.TonalButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="48dp"
+            android:layout_height="40dp"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:maxLines="1"
             android:text="@string/webview_copy_pin"
-            android:textColor="@color/accent_primary_light"
-            app:backgroundTint="@color/bg_surface_alt"
-            app:cornerRadius="10dp" />
+            android:textColor="@color/text_primary"
+            app:cornerRadius="8dp"
+            app:strokeColor="@color/border_subtle"
+            app:strokeWidth="1dp" />
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/border_subtle" />
 
     <ProgressBar
         android:id="@+id/webViewProgress"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="3dp"
+        android:layout_height="4dp"
         android:max="100"
-        android:progressTint="@color/accent_primary_light"
+        android:progressTint="@color/accent_primary"
         android:visibility="gone" />
 
     <FrameLayout
@@ -117,15 +121,15 @@
                 android:background="@drawable/bg_card"
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="24dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
                     android:text="@string/webview_error_title"
                     android:textColor="@color/text_primary"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:textSize="16sp" />
 
                 <TextView
                     android:id="@+id/tvWebViewErrorDetail"
@@ -141,7 +145,8 @@
                     android:id="@+id/tvWebViewErrorTech"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="monospace"
                     android:gravity="center"
                     android:text=""
                     android:textColor="@color/text_muted"
@@ -160,15 +165,16 @@
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
                         android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:ellipsize="end"
+                        android:fontFamily="sans-serif-medium"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:maxLines="1"
                         android:text="@string/webview_back"
                         android:textColor="@color/text_primary"
-                        app:cornerRadius="10dp"
+                        app:cornerRadius="8dp"
                         app:strokeColor="@color/border_subtle"
                         app:strokeWidth="1dp" />
 
@@ -176,16 +182,17 @@
                         android:id="@+id/btnWebViewRetry"
                         android:layout_width="0dp"
                         android:layout_height="48dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="4dp"
                         android:layout_weight="1"
                         android:ellipsize="end"
+                        android:fontFamily="sans-serif-medium"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:maxLines="1"
                         android:text="@string/webview_retry"
-                        android:textColor="@color/text_primary"
-                        app:backgroundTint="@color/accent_primary"
-                        app:cornerRadius="10dp" />
+                        android:textColor="@color/btn_primary_fg"
+                        app:backgroundTint="@color/btn_primary_bg"
+                        app:cornerRadius="8dp" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>

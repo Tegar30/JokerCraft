@@ -125,4 +125,27 @@ class DataAuditSnapshotTest {
         assertFalse(invoked)
         assertFalse(File(dataDir, GameResourceChecker.DATA_AUDIT_CACHE_FILE).exists())
     }
+
+    @Test
+    fun appendServiceLogLineCapsLogAtMaxBytes() {
+        val dataDir = tempFolder.newFolder("user_data_log")
+        val maxBytes = 1024L
+        repeat(40) { idx ->
+            ServerForegroundService.appendServiceLogLine(
+                dataDir = dataDir,
+                line = "EVENT_$idx " + "x".repeat(48),
+                maxBytes = maxBytes,
+                clockMs = { 1000L + idx },
+            )
+        }
+
+        val logFile = File(dataDir, ServerForegroundService.SERVICE_LOG_FILE)
+        assertTrue(logFile.isFile)
+        assertTrue("Expected log <= $maxBytes bytes, got ${logFile.length()}", logFile.length() <= maxBytes)
+        val text = logFile.readText(Charsets.UTF_8)
+        assertTrue(text.contains("EVENT_39"))
+        assertFalse(text.contains("EVENT_0 "))
+        val leftoverTmps = dataDir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty()
+        assertTrue(leftoverTmps.isEmpty())
+    }
 }

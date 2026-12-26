@@ -271,4 +271,33 @@ class ZipBundleManagerTest {
         assertEquals(v1Res.metadata, store.current)
         assertNull(store.previous)
     }
+
+    @Test
+    fun prunesSaveBackupsToFiveNewest() {
+        val manager = createManager()
+        manager.ensureDirectories()
+        val saveFile = File(manager.userDataDir, "offline_save.json")
+        val fullZip = buildZipBytes(
+            mapOf(
+                "offline_server.py" to "# full",
+                "static/app.js" to "// full",
+                "decoded_tables/Character.json" to "{}",
+            ),
+        )
+
+        repeat(7) { idx ->
+            saveFile.writeText("""{"seq":$idx}""", Charsets.UTF_8)
+            manager.importZipStream(ByteArrayInputStream(fullZip), "full_$idx.zip")
+            Thread.sleep(15L)
+        }
+
+        val backups = File(tempFolder.root, "backups").listFiles()?.filter {
+            it.isFile && it.name.startsWith("offline_save.json.bak_")
+        }.orEmpty()
+        assertEquals(5, backups.size)
+        val contents = backups.map { it.readText(Charsets.UTF_8) }.toSet()
+        assertTrue(contents.contains("""{"seq":6}"""))
+        assertFalse(contents.contains("""{"seq":0}"""))
+        assertFalse(contents.contains("""{"seq":1}"""))
+    }
 }
