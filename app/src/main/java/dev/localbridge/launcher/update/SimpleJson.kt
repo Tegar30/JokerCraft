@@ -1,5 +1,7 @@
 package dev.localbridge.launcher.update
 
+import java.util.Locale
+
 /**
  * Minimal zero-dependency RFC-8259 JSON parser so manifest and metadata parsing
  * work identically on Android runtime and pure JVM unit tests (where org.json is stubbed).
@@ -213,7 +215,7 @@ internal fun Map<String, Any?>.optBoolean(key: String, default: Boolean = false)
     val v = this[key] ?: return default
     return when (v) {
         is Boolean -> v
-        is String -> v.trim().lowercase().let {
+        is String -> v.trim().lowercase(Locale.ROOT).let {
             when (it) {
                 "true" -> true
                 "false" -> false

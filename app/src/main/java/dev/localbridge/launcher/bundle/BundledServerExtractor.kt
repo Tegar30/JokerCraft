@@ -9,6 +9,7 @@ import dev.localbridge.launcher.update.optLong
 import dev.localbridge.launcher.update.optString
 import java.io.File
 import java.io.InputStream
+import java.util.Locale
 
 data class BundledServerMeta(
     val appVersion: String,
@@ -183,7 +184,7 @@ class BundledServerExtractor internal constructor(
         }
 
         val actualSha = extracted.sha256
-        val expectedSha = bundledMeta.sha256.trim().lowercase()
+        val expectedSha = bundledMeta.sha256.trim().lowercase(Locale.ROOT)
         if (expectedSha.isNotEmpty() && actualSha != expectedSha) {
             throw SecurityException(
                 "Bundled server SHA-256 mismatch (expected $expectedSha, got $actualSha).",
@@ -241,7 +242,7 @@ class BundledServerExtractor internal constructor(
             }
             val fullVersion = obj.optString("full_version").trim().ifEmpty { appVersion }
             val filename = obj.optString("filename").trim().ifEmpty { BUNDLED_FILE_NAME }
-            val sha256 = obj.optString("sha256").trim().lowercase()
+            val sha256 = obj.optString("sha256").trim().lowercase(Locale.ROOT)
             val sizeBytes = obj.optLong("size_bytes", 0L)
             val schemaVersion = obj.optLong("save_schema_version", 1L)
             return BundledServerMeta(

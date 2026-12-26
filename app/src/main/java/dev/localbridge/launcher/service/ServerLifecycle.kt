@@ -87,7 +87,26 @@ class ServerLifecycle(
         ioExecutor.execute {
             try {
                 runCatching {
-                    gameBundleManager.syncAllRegionsMgrpMetaBestEffort(bundleManager.userDataDir)
+                    val syncResults = gameBundleManager.syncAllRegionsMgrpMetaBestEffort(bundleManager.userDataDir)
+                    if (syncResults.isEmpty()) {
+                        ServerForegroundService.appendServiceLogLine(
+                            bundleManager.userDataDir,
+                            "MGRP_SYNC: skipped (backend not ready)",
+                        )
+                    } else {
+                        val summary = syncResults.entries.joinToString(", ") { (region, res) ->
+                            "${region.id}=${res.status.name}(${res.sizeBytes}B)"
+                        }
+                        ServerForegroundService.appendServiceLogLine(
+                            bundleManager.userDataDir,
+                            "MGRP_SYNC: $summary",
+                        )
+                    }
+                }.onFailure { t ->
+                    ServerForegroundService.appendServiceLogLine(
+                        bundleManager.userDataDir,
+                        "MGRP_SYNC_ERR: ${t.javaClass.simpleName}: ${t.message}",
+                    )
                 }
                 ServerForegroundService.start(
                     context,

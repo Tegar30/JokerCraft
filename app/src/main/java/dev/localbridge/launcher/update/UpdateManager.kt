@@ -13,6 +13,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class ChannelArtifact(
@@ -237,7 +238,7 @@ class UpdateManager internal constructor(
         if (!safeUrl.startsWith("https://", ignoreCase = true)) {
             return DownloadOutcome.Error("Download URL must use HTTPS.")
         }
-        val expectedDigest = expectedSha256.trim().lowercase()
+        val expectedDigest = expectedSha256.trim().lowercase(Locale.ROOT)
         if (!SHA256_RE.matches(expectedDigest)) {
             return DownloadOutcome.Error("Manifest is missing a valid SHA-256 checksum.")
         }
@@ -272,7 +273,7 @@ class UpdateManager internal constructor(
             val actualDigest = computeSha256(tmpFile)
             if (actualDigest != expectedDigest) {
                 val actualBytes = tmpFile.length().takeIf { it > 0L } ?: bytesDownloaded
-                val normalizedType = fileType.trim().lowercase().let {
+                val normalizedType = fileType.trim().lowercase(Locale.ROOT).let {
                     if (it == "apk" || it == "server") it else inferFileType(safeName)
                 }
                 onDiagnosticLog(
@@ -494,7 +495,7 @@ class UpdateManager internal constructor(
                 val verCode = a.optLong("version_code", 0L)
                 val verName = a.optString("version_name").trim()
                 val dlUrl = a.optString("download_url").trim()
-                val sha = a.optString("sha256").trim().lowercase()
+                val sha = a.optString("sha256").trim().lowercase(Locale.ROOT)
                 val size = a.optLong("size_bytes", 0L)
                 val changelog = a.optString("changelog").trim()
                 if (verCode > 0L && verName.isNotEmpty() && dlUrl.isNotEmpty()) {
@@ -522,7 +523,7 @@ class UpdateManager internal constructor(
                 filename = filename,
                 sizeBytes = obj.optLong("size_bytes", 0L),
                 fileCount = obj.optLong("file_count", 0L),
-                sha256 = obj.optString("sha256").trim().lowercase(),
+                sha256 = obj.optString("sha256").trim().lowercase(Locale.ROOT),
                 downloadUrl = obj.optString("download_url").trim(),
             )
         }

@@ -8,6 +8,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.zip.ZipInputStream
 
 internal data class ExtractedZipResult(
@@ -34,7 +35,7 @@ internal object ServerBundleHelper {
     private const val ZIP_BUFFER_BYTES = 16 * 1024
 
     fun isProtectedPath(normPath: String): Boolean {
-        val lower = normPath.lowercase()
+        val lower = normPath.lowercase(Locale.ROOT)
         if (lower in PROTECTED_NAMES) return true
         return PROTECTED_PREFIXES.any { lower.startsWith(it) }
     }

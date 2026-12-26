@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -197,6 +198,21 @@ class AdminWebViewActivity : AppCompatActivity() {
         val hostOk = uri.host == ADMIN_HOST
         val portOk = uri.port == PortProbe.ADMIN_PORT
         return schemeOk && hostOk && portOk
+    }
+
+    override fun onDestroy() {
+        if (this::webView.isInitialized) {
+            try {
+                webView.stopLoading()
+                webView.webChromeClient = null
+                webView.webViewClient = WebViewClient()
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.destroy()
+            } catch (_: Throwable) {
+                // Best-effort WebView teardown
+            }
+        }
+        super.onDestroy()
     }
 
     companion object {
