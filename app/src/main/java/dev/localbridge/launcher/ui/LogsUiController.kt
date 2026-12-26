@@ -15,6 +15,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.localbridge.launcher.R
 import dev.localbridge.launcher.bundle.ZipBundleManager
+import dev.localbridge.launcher.data.CrashLogRecorder
 import dev.localbridge.launcher.data.ExportDiagnostics
 import dev.localbridge.launcher.data.LauncherPrefs
 import dev.localbridge.launcher.data.LogExporter
@@ -118,11 +119,15 @@ internal class LogsUiController(
                     serverCodeExists = File(bundleManager.activeDir, "offline_server.py").isFile,
                 )
                 val extraSecrets = listOfNotNull(prefs.readAdminPinFromFileOnly())
+                val exitReasons = runCatching { CrashLogRecorder.getRecentExitReasons(activity) }.getOrDefault("")
+                val shizukuCrashLogcat = runCatching { gameBundleManager.readRecentCrashLogcatBestEffort() }.getOrDefault("")
                 val zipFile = LogExporter.exportLogsZip(
                     userDataDir = bundleManager.userDataDir,
                     cacheDir = activity.cacheDir,
                     diagnostics = diagnostics,
                     extraSecrets = extraSecrets,
+                    recentExitReasons = exitReasons,
+                    shizukuCrashLogcat = shizukuCrashLogcat,
                 )
                 val uri = FileProvider.getUriForFile(
                     activity,

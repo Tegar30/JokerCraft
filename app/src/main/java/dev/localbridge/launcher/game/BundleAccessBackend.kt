@@ -55,5 +55,6 @@ interface BundleAccessBackend {
         TargetFileInfo(exists = false, sizeBytes = -1L, sha256 = "", error = "Not supported by this backend.")
     fun listGameAssetFiles(region: GameRegion): AssetFileListing =
         AssetFileListing(ok = false, truncated = false, error = "Not supported by this backend.")
+    fun readRecentCrashLogcat(maxBytes: Int = 48 * 1024): String = ""
     fun release()
 }

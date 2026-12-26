@@ -212,6 +212,12 @@ class LauncherPrefs internal constructor(
         prefs.putBoolean(KEY_INCLUDE_PRE_RELEASES, enabled)
     }
 
+    fun getUseLocalCdn(): Boolean = prefs.getBoolean(KEY_USE_LOCAL_CDN, true)
+
+    fun setUseLocalCdn(enabled: Boolean) {
+        prefs.putBoolean(KEY_USE_LOCAL_CDN, enabled)
+    }
+
     private fun isValidPin(pin: String): Boolean =
         pin.length == 6 && pin.all { it in '0'..'9' }
 
@@ -302,5 +308,6 @@ class LauncherPrefs internal constructor(
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_epoch_ms"
         private const val KEY_INCLUDE_PRE_RELEASES = "include_pre_releases"
+        private const val KEY_USE_LOCAL_CDN = "use_local_cdn"
     }
 }

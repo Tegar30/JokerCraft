@@ -133,4 +133,8 @@
     <string name="webview_retry">Retry</string>
     <string name="webview_back">Back</string>
     <string name="toast_pin_copied">PIN copied</string>
+    <string name="label_full_offline_cdn">Full Offline CDN</string>
+    <string name="tools_sub_full_offline_cdn">Turn off to use official CDN (needs internet) if loading stalls at 80%. Restart server to apply.</string>
+    <string name="banner_full_offline_cdn_restart">Full Offline CDN setting changed. Restart the server to apply.</string>
+    <string name="resource_check_previous_stopping">Previous scan is still stopping. Please wait a moment and try again.</string>
 </resources>

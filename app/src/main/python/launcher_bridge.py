@@ -68,6 +68,7 @@ def start_embedded_server(
     admin_pin: str,
     admin_port: int | None = None,
     cdn_port: int | None = None,
+    use_local_cdn: bool | None = None,
 ) -> str:
     """Configure environment, register AES-128-CBC bridge, and start offline_server."""
     code_path = str(Path(code_dir).resolve())
@@ -77,6 +78,9 @@ def start_embedded_server(
     os.environ["ACE_CODE_DIR"] = code_path
     os.environ["ACE_DATA_DIR"] = data_path
     os.environ["ACE_EMBEDDED"] = "1"
+    os.environ["ACE_USE_LOCAL_CDN"] = (
+        "1" if (use_local_cdn is None or bool(use_local_cdn)) else "0"
+    )
     if admin_pin and len(admin_pin) == 6 and admin_pin.isdigit():
         os.environ["ACE_ADMIN_PIN"] = admin_pin
 

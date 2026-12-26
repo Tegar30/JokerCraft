@@ -173,4 +173,17 @@ class LauncherPrefsTest {
         prefs.setIncludePreReleases(false)
         assertEquals(false, prefs.getIncludePreReleases())
     }
+
+    @Test
+    fun useLocalCdnDefaultsTrueAndPersists() {
+        val store = InMemoryPrefsStore()
+        val configFile = File(tempFolder.root, "launcher_config.json")
+        val prefs = LauncherPrefs(store, configFile)
+
+        assertEquals(true, prefs.getUseLocalCdn())
+        prefs.setUseLocalCdn(false)
+        assertEquals(false, prefs.getUseLocalCdn())
+        prefs.setUseLocalCdn(true)
+        assertEquals(true, prefs.getUseLocalCdn())
+    }
 }

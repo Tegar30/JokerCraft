@@ -47,16 +47,22 @@ object LogExporter {
         """(?i)\b((?:Set-)?Cookie)(\s*[:=]\s*)[^\r\n]+""",
     )
     private val KV_SECRET_REGEX = Regex(
-        """(?i)\b(did|token|open_id|sSessionKey|session_key|admin_sid|ACE_ADMIN_PIN|Cookie|Set-Cookie|Authorization|initAccountID|initAccountToken)\b(\s*[:=]\s*)(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s,;\]\}"'\r\n]+))""",
+        """(?i)\b(did|aid|token|open_id|sSessionKey|session_key|admin_sid|ACE_ADMIN_PIN|Cookie|Set-Cookie|Authorization|initAccountID|initAccountToken|serial|serialno|ro\.serialno|ro\.boot\.serialno|android_id|imei)\b(\s*[:=]\s*)(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s,;\]\}"'\r\n]+))""",
     )
     private val JSON_SECRET_REGEX = Regex(
-        """(?i)"(did|token|open_id|sSessionKey|session_key|admin_sid|ACE_ADMIN_PIN|cookie|set-cookie|authorization|initAccountID|initAccountToken|pin)"(\s*:\s*)"([^"\r\n]*)"""",
+        """(?i)"(did|aid|token|open_id|sSessionKey|session_key|admin_sid|ACE_ADMIN_PIN|cookie|set-cookie|authorization|initAccountID|initAccountToken|pin|serial|serialno|android_id|imei)"(\s*:\s*)"([^"\r\n]*)"""",
     )
     private val PIN_VALUE_REGEX = Regex(
         """(?i)(\b(?:admin[_\s-]*)?pin\b(?:\s*(?:is|:|=)\s*))(?:"(\d{4,8})"|'(\d{4,8})'|(\d{4,8}))""",
     )
     private val ADMIN_SID_COOKIE_REGEX = Regex(
         """(?i)\b(admin_sid)=([^\s;,"'\r\n]+)""",
+    )
+    private val URL_QUERY_REGEX = Regex(
+        """(https?://[^\s?#"'<>]+)\?([^\s#"'<>]+)""",
+    )
+    private val IPV4_CANDIDATE_REGEX = Regex(
+        """(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])""",
     )
 
     fun sanitizeLogText(raw: String, extraSecrets: Collection<String> = emptyList()): String {
@@ -80,6 +86,7 @@ object LogExporter {
             "${m.groupValues[1]}${m.groupValues[2]}$REDACTED"
         }
         text = ADMIN_SID_COOKIE_REGEX.replace(text) { m -> "${m.groupValues[1]}=$REDACTED" }
+        text = URL_QUERY_REGEX.replace(text) { m -> "${m.groupValues[1]}?$REDACTED" }
         text = KV_SECRET_REGEX.replace(text) { m ->
             val key = m.groupValues[1]
             val sep = m.groupValues[2]
@@ -97,7 +104,25 @@ object LogExporter {
                 else -> "$prefix$REDACTED"
             }
         }
+        text = IPV4_CANDIDATE_REGEX.replace(text) { m ->
+            val o1 = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+            val o2 = m.groupValues[2].toIntOrNull() ?: return@replace m.value
+            val o3 = m.groupValues[3].toIntOrNull() ?: return@replace m.value
+            val o4 = m.groupValues[4].toIntOrNull() ?: return@replace m.value
+            if (o1 !in 0..255 || o2 !in 0..255 || o3 !in 0..255 || o4 !in 0..255) {
+                return@replace m.value
+            }
+            if (isPrivateOrLoopbackIpv4(o1, o2)) m.value else REDACTED
+        }
         return text
+    }
+
+    private fun isPrivateOrLoopbackIpv4(o1: Int, o2: Int): Boolean {
+        return o1 == 0 ||
+            o1 == 10 ||
+            o1 == 127 ||
+            (o1 == 192 && o2 == 168) ||
+            (o1 == 172 && o2 in 16..31)
     }
 
     fun exportLogsZip(
@@ -107,6 +132,8 @@ object LogExporter {
         extraSecrets: Collection<String> = emptyList(),
         nowEpochMs: Long = System.currentTimeMillis(),
         filesDir: File? = userDataDir.parentFile,
+        recentExitReasons: String = "",
+        shizukuCrashLogcat: String = "",
     ): File {
         val exportsDir = File(cacheDir, EXPORTS_DIR_NAME).apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).apply {
@@ -160,10 +187,40 @@ object LogExporter {
                     )
                 }
 
+                val lastCrash = filesDir?.let { File(it, CrashLogRecorder.LAST_CRASH_REL_PATH) }
+                val sanitizedLastCrash = if (lastCrash != null && lastCrash.isFile) {
+                    val rawCrash = runCatching { lastCrash.readText(Charsets.UTF_8) }.getOrDefault("")
+                    if (rawCrash.isNotBlank()) {
+                        val boundedCrash = CrashLogRecorder.boundUtf8Head(
+                            sanitizeLogText(rawCrash, extraSecrets),
+                            CrashLogRecorder.MAX_CRASH_FILE_BYTES,
+                        )
+                        writeZipEntry(zos, "last_crash.txt", boundedCrash)
+                        boundedCrash
+                    } else {
+                        ""
+                    }
+                } else {
+                    ""
+                }
+
+                val safeExitReasons = sanitizeLogText(recentExitReasons, extraSecrets)
+                val safeShizukuLogcat = CrashLogRecorder.filterAndBoundCrashLogcat(
+                    shizukuCrashLogcat,
+                    maxBytes = CrashLogRecorder.MAX_LOGCAT_BYTES,
+                    extraSecrets = extraSecrets,
+                )
+
                 writeZipEntry(
                     zos,
                     "launcher_diagnostics.txt",
-                    buildDiagnosticsText(userDataDir, diagnostics),
+                    buildDiagnosticsText(
+                        userDataDir = userDataDir,
+                        diagnostics = diagnostics,
+                        lastCrashSummary = sanitizedLastCrash,
+                        recentExitReasons = safeExitReasons,
+                        shizukuCrashLogcat = safeShizukuLogcat,
+                    ),
                 )
             }
 
@@ -177,7 +234,13 @@ object LogExporter {
         return outZip
     }
 
-    internal fun buildDiagnosticsText(userDataDir: File, diagnostics: ExportDiagnostics): String {
+    internal fun buildDiagnosticsText(
+        userDataDir: File,
+        diagnostics: ExportDiagnostics,
+        lastCrashSummary: String = "",
+        recentExitReasons: String = "",
+        shizukuCrashLogcat: String = "",
+    ): String {
         val sb = StringBuilder()
         sb.appendLine("ACECRAFT Offline Launcher Diagnostics")
         sb.appendLine("versionName=${diagnostics.versionName}")
@@ -199,6 +262,21 @@ object LogExporter {
             } else {
                 sb.appendLine("$relPath=missing")
             }
+        }
+        if (lastCrashSummary.isNotBlank()) {
+            sb.appendLine()
+            sb.appendLine("=== last_crash.txt ===")
+            sb.appendLine(lastCrashSummary)
+        }
+        if (recentExitReasons.isNotBlank()) {
+            sb.appendLine()
+            sb.appendLine("=== historical_exit_reasons ===")
+            sb.appendLine(recentExitReasons)
+        }
+        if (shizukuCrashLogcat.isNotBlank()) {
+            sb.appendLine()
+            sb.appendLine("=== shizuku_crash_logcat ===")
+            sb.appendLine(shizukuCrashLogcat)
         }
         return sb.toString()
     }

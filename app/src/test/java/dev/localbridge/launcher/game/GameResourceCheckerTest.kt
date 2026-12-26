@@ -475,4 +475,48 @@ class GameResourceCheckerTest {
         assertFalse(xmlItem.message.contains("deadbeef"))
         assertTrue(xmlItem.message.contains("[REDACTED]"))
     }
+
+    @Test
+    fun streamingParseMgrpMetaEntriesHandlesChunkBoundaryCaseDuplicatesAndCancel() {
+        val metaFile = tempFolder.newFile("boundary_addres.meta")
+        // Place paths so an entry straddles the 64-byte chunk boundary and includes a case duplicate.
+        val payload = (
+            "Art/alpha_unit_01.unity3d" +
+                "Audio/bgm_lobby_theme.bnk" +
+                "Art/CrossBoundary_VeryLongAssetName_Part1.unity3d" +
+                "Art/Alpha_Unit_01.unity3d" +
+                "Art/final_tail.unity3d"
+            )
+        metaFile.writeBytes(payload.toByteArray(Charsets.ISO_8859_1))
+
+        val parsed = GameResourceChecker.parseMgrpMetaEntries(
+            metaFile = metaFile,
+            isCancelled = { false },
+            chunkSizeBytes = 64,
+            overlapBytes = 48,
+        )!!
+        assertEquals(5, parsed.entryCount)
+        assertEquals(
+            listOf(
+                "Art/alpha_unit_01.unity3d",
+                "Audio/bgm_lobby_theme.bnk",
+                "Art/CrossBoundary_VeryLongAssetName_Part1.unity3d",
+                "Art/final_tail.unity3d",
+            ),
+            parsed.uniquePaths,
+        )
+        assertEquals(1, parsed.caseDuplicates.size)
+        assertEquals(
+            listOf("Art/Alpha_Unit_01.unity3d", "Art/alpha_unit_01.unity3d"),
+            parsed.caseDuplicates["art/alpha_unit_01.unity3d"],
+        )
+
+        val cancelled = GameResourceChecker.parseMgrpMetaEntries(
+            metaFile = metaFile,
+            isCancelled = { true },
+            chunkSizeBytes = 64,
+            overlapBytes = 48,
+        )
+        assertEquals(null, cancelled)
+    }
 }

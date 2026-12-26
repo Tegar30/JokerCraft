@@ -188,4 +188,24 @@ class LogExporterTest {
             assertTrue(text.contains("[REDACTED]"))
         }
     }
+
+    @Test
+    fun sanitizeLogTextPreservesLoopbackAndClientVersionWhileRedactingPublicIpv4() {
+        val raw = """
+            [CDN] vCdnList -> http://127.0.0.1:18082/
+            [LOGIN] client_ver=1.3.139.375.1 region=as port=3000
+            [LOGIN] redirect=127.0.0.1:3000 adb=192.168.1.10:46785 emu=10.0.2.2:18081
+            [NET] remote=41.190.2.15 fallback=203.0.113.45
+        """.trimIndent()
+
+        val sanitized = LogExporter.sanitizeLogText(raw)
+
+        assertTrue(sanitized.contains("http://127.0.0.1:18082/"))
+        assertTrue(sanitized.contains("client_ver=1.3.139.375.1"))
+        assertTrue(sanitized.contains("127.0.0.1:3000"))
+        assertTrue(sanitized.contains("192.168.1.10:46785"))
+        assertTrue(sanitized.contains("10.0.2.2:18081"))
+        assertFalse(sanitized.contains("41.190.2.15"))
+        assertFalse(sanitized.contains("203.0.113.45"))
+    }
 }

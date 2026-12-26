@@ -3,6 +3,7 @@ package dev.localbridge.launcher.game
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.util.ArrayDeque
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -78,63 +79,71 @@ object FileTreeLister {
         var count = 0
         var truncatedReason: String? = null
         val budgetBytes = (maxGzipBytes - HEADER_RESERVE_BYTES).coerceAtLeast(64)
+        val countingSink = CountingSinkOutputStream()
+        val liveGzip = GZIPOutputStream(countingSink)
 
         val stack = ArrayDeque<Pair<File, Int>>()
         stack.push(rootCanonical to 0)
 
-        while (stack.isNotEmpty() && truncatedReason == null) {
-            val (dir, depth) = stack.pop()
-            val children = try {
-                dir.listFiles()
-            } catch (_: Throwable) {
-                continue
-            } ?: continue
-
-            children.sortBy { it.name }
-
-            for (child in children) {
-                if (isSymbolicLinkCompat(child)) continue
-                val expectedAbs = File(dir, child.name).path
-                val childCanonical = try {
-                    child.canonicalFile
+        try {
+            while (stack.isNotEmpty() && truncatedReason == null) {
+                val (dir, depth) = stack.pop()
+                val children = try {
+                    dir.listFiles()
                 } catch (_: Throwable) {
                     continue
-                }
-                // Skip symlinks / escapes outside the directory or root tree.
-                if (childCanonical.path != expectedAbs) continue
-                if (!childCanonical.path.startsWith(rootPrefix)) continue
+                } ?: continue
 
-                if (childCanonical.isDirectory) {
-                    if (depth >= maxDepth) {
-                        truncatedReason = "MAX_DEPTH"
+                children.sortBy { it.name }
+
+                for (child in children) {
+                    if (isSymbolicLinkCompat(child)) continue
+                    val expectedAbs = File(dir, child.name).path
+                    val childCanonical = try {
+                        child.canonicalFile
+                    } catch (_: Throwable) {
                         continue
                     }
-                    stack.push(childCanonical to (depth + 1))
-                } else if (childCanonical.isFile) {
-                    if (count >= maxEntries) {
-                        truncatedReason = "MAX_ENTRIES"
-                        break
-                    }
-                    val relPath = childCanonical.path
-                        .removePrefix(rootPrefix)
-                        .replace('\\', '/')
-                    val sizeBytes = try {
-                        childCanonical.length()
-                    } catch (_: Throwable) {
-                        -1L
-                    }
-                    bodyLines.append(relPath).append('\t').append(sizeBytes).append('\n')
-                    count++
+                    // Skip symlinks / escapes outside the directory or root tree.
+                    if (childCanonical.path != expectedAbs) continue
+                    if (!childCanonical.path.startsWith(rootPrefix)) continue
 
-                    if (count % GZIP_CHECK_INTERVAL == 0 && bodyLines.length >= budgetBytes) {
-                        val currentGzipSize = gzipUtf8(bodyLines.toString()).size
-                        if (currentGzipSize >= budgetBytes) {
-                            truncatedReason = "MAX_GZIP_BYTES"
+                    if (childCanonical.isDirectory) {
+                        if (depth >= maxDepth) {
+                            truncatedReason = "MAX_DEPTH"
+                            continue
+                        }
+                        stack.push(childCanonical to (depth + 1))
+                    } else if (childCanonical.isFile) {
+                        if (count >= maxEntries) {
+                            truncatedReason = "MAX_ENTRIES"
                             break
+                        }
+                        val relPath = childCanonical.path
+                            .removePrefix(rootPrefix)
+                            .replace('\\', '/')
+                        val sizeBytes = try {
+                            childCanonical.length()
+                        } catch (_: Throwable) {
+                            -1L
+                        }
+                        val line = "$relPath\t$sizeBytes\n"
+                        bodyLines.append(line)
+                        liveGzip.write(line.toByteArray(Charsets.UTF_8))
+                        count++
+
+                        if (count % GZIP_CHECK_INTERVAL == 0 && bodyLines.length >= budgetBytes) {
+                            liveGzip.flush()
+                            if (countingSink.count >= budgetBytes) {
+                                truncatedReason = "MAX_GZIP_BYTES"
+                                break
+                            }
                         }
                     }
                 }
             }
+        } finally {
+            runCatching { liveGzip.close() }
         }
 
         val bodyStr = bodyLines.toString()
@@ -171,58 +180,69 @@ object FileTreeLister {
             )
         }
         return try {
-            val text = GZIPInputStream(ByteArrayInputStream(gzipBytes)).use { input ->
-                input.readBytes().toString(Charsets.UTF_8)
+            var headerLine: String? = null
+            var declaredCount = 0
+            var truncated = false
+            var reason = ""
+            var headerError: AssetFileListing? = null
+            val entries = ArrayList<AssetFileEntry>()
+
+            GZIPInputStream(ByteArrayInputStream(gzipBytes)).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                for (line in lines) {
+                    if (line.isEmpty()) continue
+                    if (headerLine == null) {
+                        headerLine = line
+                        val headerParts = line.split('\t')
+                        val statusTag = headerParts.getOrNull(0).orEmpty()
+                        declaredCount = headerParts.getOrNull(1)?.toIntOrNull() ?: 0
+                        when (statusTag) {
+                            "#OK" -> {
+                                truncated = false
+                                reason = ""
+                            }
+                            "#TRUNCATED" -> {
+                                truncated = true
+                                reason = headerParts.getOrNull(2).orEmpty().ifBlank { "UNKNOWN" }
+                            }
+                            else -> {
+                                headerError = AssetFileListing(
+                                    ok = false,
+                                    truncated = false,
+                                    error = "Unexpected listing header: ${line.take(64)}",
+                                )
+                                return@useLines
+                            }
+                        }
+                        if (truncated && reason in setOf("INVALID_ROOT", "DISALLOWED_ROOT", "NOT_FOUND", "CANONICAL_ERROR")) {
+                            headerError = AssetFileListing(
+                                ok = false,
+                                truncated = true,
+                                truncationReason = reason,
+                                declaredCount = declaredCount,
+                                error = "Asset listing failed: $reason",
+                            )
+                            return@useLines
+                        }
+                        continue
+                    }
+
+                    val tabIdx = line.lastIndexOf('\t')
+                    if (tabIdx <= 0) continue
+                    val rel = line.substring(0, tabIdx)
+                    val size = line.substring(tabIdx + 1).toLongOrNull() ?: -1L
+                    entries.add(AssetFileEntry(relativePath = rel, sizeBytes = size))
+                }
             }
-            val lines = text.lineSequence().filter { it.isNotEmpty() }.toList()
-            if (lines.isEmpty()) {
+
+            if (headerError != null) {
+                return headerError!!
+            }
+            if (headerLine == null) {
                 return AssetFileListing(
                     ok = false,
                     truncated = false,
                     error = "Missing status header in listing payload.",
                 )
-            }
-            val headerParts = lines.first().split('\t')
-            val statusTag = headerParts.getOrNull(0).orEmpty()
-            val declaredCount = headerParts.getOrNull(1)?.toIntOrNull() ?: 0
-            val truncated: Boolean
-            val reason: String
-            when (statusTag) {
-                "#OK" -> {
-                    truncated = false
-                    reason = ""
-                }
-                "#TRUNCATED" -> {
-                    truncated = true
-                    reason = headerParts.getOrNull(2).orEmpty().ifBlank { "UNKNOWN" }
-                }
-                else -> {
-                    return AssetFileListing(
-                        ok = false,
-                        truncated = false,
-                        error = "Unexpected listing header: ${lines.first().take(64)}",
-                    )
-                }
-            }
-
-            if (truncated && reason in setOf("INVALID_ROOT", "DISALLOWED_ROOT", "NOT_FOUND", "CANONICAL_ERROR")) {
-                return AssetFileListing(
-                    ok = false,
-                    truncated = true,
-                    truncationReason = reason,
-                    declaredCount = declaredCount,
-                    error = "Asset listing failed: $reason",
-                )
-            }
-
-            val entries = ArrayList<AssetFileEntry>(lines.size - 1)
-            for (i in 1 until lines.size) {
-                val line = lines[i]
-                val tabIdx = line.lastIndexOf('\t')
-                if (tabIdx <= 0) continue
-                val rel = line.substring(0, tabIdx)
-                val size = line.substring(tabIdx + 1).toLongOrNull() ?: -1L
-                entries.add(AssetFileEntry(relativePath = rel, sizeBytes = size))
             }
 
             AssetFileListing(
@@ -238,6 +258,19 @@ object FileTreeLister {
                 truncated = false,
                 error = "Failed to decode gzipped asset listing: ${t.message}",
             )
+        }
+    }
+
+    private class CountingSinkOutputStream : OutputStream() {
+        var count: Int = 0
+            private set
+
+        override fun write(b: Int) {
+            count++
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            count += len
         }
     }
 

@@ -104,6 +104,8 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
     private lateinit var tvUpdateBadge: TextView
     private lateinit var rowIncludePreReleases: LinearLayout
     private lateinit var switchIncludePreReleases: MaterialSwitch
+    private lateinit var rowFullOfflineCdn: LinearLayout
+    private lateinit var switchFullOfflineCdn: MaterialSwitch
     private lateinit var btnExportLogs: LinearLayout
     private lateinit var tvShizukuStatus: TextView
     private lateinit var tvLogicStatus: TextView
@@ -303,6 +305,8 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         tvUpdateBadge = findViewById(R.id.tvUpdateBadge)
         rowIncludePreReleases = findViewById(R.id.rowIncludePreReleases)
         switchIncludePreReleases = findViewById(R.id.switchIncludePreReleases)
+        rowFullOfflineCdn = findViewById(R.id.rowFullOfflineCdn)
+        switchFullOfflineCdn = findViewById(R.id.switchFullOfflineCdn)
         btnExportLogs = findViewById(R.id.btnExportLogs)
         tvShizukuStatus = findViewById(R.id.tvShizukuStatus)
         tvLogicStatus = findViewById(R.id.tvLogicStatus)
@@ -394,6 +398,20 @@ class MainActivity : AppCompatActivity(), ResourceCheckBottomSheet.Host {
         }
         rowIncludePreReleases.setOnClickListener {
             switchIncludePreReleases.toggle()
+        }
+        switchFullOfflineCdn.isChecked = prefs.getUseLocalCdn()
+        switchFullOfflineCdn.setOnCheckedChangeListener { _, isChecked ->
+            prefs.setUseLocalCdn(isChecked)
+            val s = lastPortsStatus
+            if (s.login3000 || s.game4000 || s.admin || s.cdn) {
+                showStatusBanner(
+                    getString(R.string.banner_full_offline_cdn_restart),
+                    status = BannerStatus.INFO,
+                )
+            }
+        }
+        rowFullOfflineCdn.setOnClickListener {
+            switchFullOfflineCdn.toggle()
         }
         btnExportLogs.setOnClickListener {
             logsUiController.exportAndShareLogs()

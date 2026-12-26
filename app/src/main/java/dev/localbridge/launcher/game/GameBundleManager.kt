@@ -537,6 +537,15 @@ class GameBundleManager internal constructor(
     private fun readInstalledGameVersion(): Pair<Long?, String?> =
         installedVersionProvider(activeRegion)
 
+    fun readRecentCrashLogcatBestEffort(maxBytes: Int = 48 * 1024): String {
+        return try {
+            if (!isBackendReady(backend.checkStatus())) return ""
+            backend.readRecentCrashLogcat(maxBytes)
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
     private fun readBackupMetadata(): GameBackupMetadata? = metadataCodec.read(metaFile)
 
     private fun writeBackupMetadata(meta: GameBackupMetadata) = metadataCodec.write(metaFile, meta)

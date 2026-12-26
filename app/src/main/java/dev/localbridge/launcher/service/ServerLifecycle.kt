@@ -113,6 +113,7 @@ class ServerLifecycle(
                     adminPin,
                     PortProbe.ADMIN_PORT,
                     PortProbe.CDN_PORT,
+                    prefs.getUseLocalCdn(),
                 )
                 val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
                 val startErr = readLastStartError()
@@ -209,6 +210,7 @@ class ServerLifecycle(
                     prefs.getOrCreateAdminPin(),
                     PortProbe.ADMIN_PORT,
                     PortProbe.CDN_PORT,
+                    prefs.getUseLocalCdn(),
                 )
                 val status = PortProbe.waitForAllPorts(timeoutMs = 10_000L)
                 val startErr = readLastStartError()
@@ -237,6 +239,7 @@ class ServerLifecycle(
                             prefs.getOrCreateAdminPin(),
                             PortProbe.ADMIN_PORT,
                             PortProbe.CDN_PORT,
+                            prefs.getUseLocalCdn(),
                         )
                         PortProbe.waitForAllPorts(timeoutMs = 10_000L)
                     }

@@ -44,6 +44,7 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val checkExecutor = Executors.newSingleThreadExecutor()
     private val cancelFlag = AtomicBoolean(false)
+    private val executorBusy = AtomicBoolean(false)
     private val activeRunId = AtomicInteger(0)
     private var watchdogRunnable: Runnable? = null
 
@@ -171,13 +172,28 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
 
     private fun startCheck(mode: ResourceCheckMode) {
         if (isCheckRunning) return
-        val host = activity as? Host ?: return
-        val appContext = context?.applicationContext ?: return
+        if (!executorBusy.compareAndSet(false, true)) {
+            val ctx = context
+            if (isAdded && view != null && ctx != null) {
+                tvProgressLabel?.text = ctx.getString(R.string.resource_check_previous_stopping)
+                layoutProgress?.visibility = View.VISIBLE
+            }
+            return
+        }
+        val host = activity as? Host ?: run {
+            executorBusy.set(false)
+            return
+        }
+        val appContext = context?.applicationContext ?: run {
+            executorBusy.set(false)
+            return
+        }
         val region = selectedRegion
         // Build checker before entering background thread so no Activity reference is captured.
         val checker = try {
             host.provideResourceChecker(region)
         } catch (t: Throwable) {
+            executorBusy.set(false)
             val ctx = context
             if (isAdded && view != null && ctx != null) {
                 setRunningUi(running = false, mode = mode)
@@ -280,9 +296,12 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
                         tvProgressLabel?.text = ctx.getString(R.string.resource_check_error, sanitizeErrorSummary(t))
                         layoutProgress?.visibility = View.VISIBLE
                     }
+                } finally {
+                    executorBusy.set(false)
                 }
             }
         } catch (e: RejectedExecutionException) {
+            executorBusy.set(false)
             clearWatchdog()
             isCheckRunning = false
             val ctx = context
@@ -295,6 +314,7 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
                 layoutProgress?.visibility = View.VISIBLE
             }
         } catch (t: Throwable) {
+            executorBusy.set(false)
             clearWatchdog()
             isCheckRunning = false
             val ctx = context
@@ -435,11 +455,7 @@ class ResourceCheckBottomSheet : BottomSheetDialogFragment() {
                 ?: return
             cm.setPrimaryClip(ClipData.newPlainText("resource_check_report", text))
             Toast.makeText(appContext, R.string.resource_check_report_copied, Toast.LENGTH_SHORT).show()
-        } catch (_: SecurityException) {
-            showClipboardErrorToast(appContext)
-        } catch (_: TransactionTooLargeException) {
-            showClipboardErrorToast(appContext)
-        } catch (_: RuntimeException) {
+        } catch (_: Throwable) {
             showClipboardErrorToast(appContext)
         }
     }

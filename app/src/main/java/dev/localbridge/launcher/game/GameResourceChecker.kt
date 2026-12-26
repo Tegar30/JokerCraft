@@ -3,7 +3,11 @@ package dev.localbridge.launcher.game
 import dev.localbridge.launcher.data.LogExporter
 import dev.localbridge.launcher.net.PortProbe
 import dev.localbridge.launcher.net.PortsStatus
+import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -134,7 +138,7 @@ class GameResourceChecker(
             return buildReport(ResourceCheckMode.FULL, region, items, cancelled = true)
         }
 
-        val std = runStandardChecksInternal(
+        var std: StandardRunOutcome? = runStandardChecksInternal(
             region = region,
             activeCodeDir = activeCodeDir,
             dataDir = dataDir,
@@ -146,7 +150,7 @@ class GameResourceChecker(
                 onProgress(mapped, label)
             },
         )
-        items.addAll(std.items)
+        items.addAll(std!!.items)
         if (std.cancelled) {
             return buildReport(ResourceCheckMode.FULL, region, items, cancelled = true)
         }
@@ -156,10 +160,14 @@ class GameResourceChecker(
             return buildReport(ResourceCheckMode.FULL, region, items, cancelled = true)
         }
 
+        var localMetaRef: MetaParseResult? = std.localMeta
+        var assetListingRef: AssetFileListing? = std.assetListing
+        std = null
+
         val completenessItem = try {
             val item = checkAssetCompleteness(
-                localMeta = std.localMeta,
-                listing = std.assetListing,
+                localMeta = localMetaRef,
+                listing = assetListingRef,
                 isCancelled = isCancelled,
             )
             if (item == null) {
@@ -174,6 +182,9 @@ class GameResourceChecker(
                 message = "Failed to compare device assets: ${sanitizeErrorMessage(t)}.",
                 details = mapOf("error_type" to t.javaClass.simpleName),
             )
+        } finally {
+            localMetaRef = null
+            assetListingRef = null
         }
         items.add(completenessItem)
 
@@ -326,7 +337,7 @@ class GameResourceChecker(
         var parsedMeta: MetaParseResult? = null
         items.add(
             safeCheckItem("mgrp_meta_case_duplicates", "addres.meta Case Duplicates") {
-                val (dupItem, meta) = checkLocalMetaCaseDuplicates(region, localMetaFile)
+                val (dupItem, meta) = checkLocalMetaCaseDuplicates(region, localMetaFile, isCancelled)
                 parsedMeta = meta
                 dupItem
             },
@@ -619,6 +630,7 @@ class GameResourceChecker(
     private fun checkLocalMetaCaseDuplicates(
         region: GameRegion,
         localMetaFile: File,
+        isCancelled: () -> Boolean = { false },
     ): Pair<CheckItem, MetaParseResult?> {
         if (!localMetaFile.isFile) {
             return CheckItem(
@@ -648,7 +660,13 @@ class GameResourceChecker(
             ) to null
         }
         val parsed = try {
-            parseMgrpMetaEntries(localMetaFile.readBytes())
+            parseMgrpMetaEntries(localMetaFile, isCancelled = isCancelled)
+                ?: return CheckItem(
+                    id = "mgrp_meta_case_duplicates",
+                    title = "addres.meta Case Duplicates",
+                    status = CheckStatus.WARN,
+                    message = "Scan cancelled while reading local addres.meta.",
+                ) to null
         } catch (t: Throwable) {
             return CheckItem(
                 id = "mgrp_meta_case_duplicates",
@@ -803,6 +821,8 @@ class GameResourceChecker(
         const val DATA_AUDIT_CACHE_FILE = "data_audit_latest.json"
         private const val CANCEL_CHECK_INTERVAL = 500
         private const val MAX_LOCAL_META_SCAN_BYTES = 32L * 1024L * 1024L
+        internal const val META_SCAN_CHUNK_BYTES = 256 * 1024
+        internal const val META_SCAN_OVERLAP_BYTES = 512
         private const val MAX_ERROR_MESSAGE_CHARS = 200
 
         // Matches CORE_DECODED_TABLES in C:\ace_work\admin_data_audit.py
@@ -871,25 +891,128 @@ class GameResourceChecker(
         }
 
         fun parseMgrpMetaEntries(rawBytes: ByteArray): MetaParseResult {
-            val iso = String(rawBytes, Charsets.ISO_8859_1)
-            val entries = mutableListOf<String>()
-            val byLower = LinkedHashMap<String, LinkedHashSet<String>>()
-            for (match in META_ASSET_REGEX.findAll(iso)) {
-                val entry = match.groupValues[1]
-                entries.add(entry)
-                byLower.getOrPut(entry.lowercase(Locale.ROOT)) { LinkedHashSet() }.add(entry)
+            return parseMgrpMetaStream(ByteArrayInputStream(rawBytes))
+                ?: MetaParseResult(0, emptyList(), emptyMap())
+        }
+
+        fun parseMgrpMetaEntries(
+            metaFile: File,
+            isCancelled: () -> Boolean = { false },
+            chunkSizeBytes: Int = META_SCAN_CHUNK_BYTES,
+            overlapBytes: Int = META_SCAN_OVERLAP_BYTES,
+        ): MetaParseResult? {
+            if (isCancelled()) return null
+            BufferedInputStream(FileInputStream(metaFile), 64 * 1024).use { input ->
+                return parseMgrpMetaStream(
+                    input = input,
+                    isCancelled = isCancelled,
+                    chunkSizeBytes = chunkSizeBytes,
+                    overlapBytes = overlapBytes,
+                )
             }
+        }
+
+        internal fun parseMgrpMetaStream(
+            input: InputStream,
+            isCancelled: () -> Boolean = { false },
+            chunkSizeBytes: Int = META_SCAN_CHUNK_BYTES,
+            overlapBytes: Int = META_SCAN_OVERLAP_BYTES,
+        ): MetaParseResult? {
+            val safeChunk = chunkSizeBytes.coerceAtLeast(16)
+            val safeOverlap = overlapBytes.coerceIn(1, safeChunk)
+            val buf = ByteArray(safeChunk + safeOverlap)
+            var carry = 0
+            var globalOffset = 0L
+            var lastConsumedGlobalEnd = 0L
+
+            var entryCount = 0
+            val firstByLower = LinkedHashMap<String, String>()
+            var dupVariants: HashMap<String, LinkedHashSet<String>>? = null
+
+            while (true) {
+                if (isCancelled()) return null
+                val readResult = readUpTo(input, buf, carry, buf.size - carry)
+                val bytesRead = readResult.first
+                val eof = readResult.second
+                val validLen = carry + bytesRead
+                if (validLen <= 0) break
+
+                val commitEnd = if (eof) validLen else (validLen - safeOverlap).coerceAtLeast(1)
+                val iso = String(buf, 0, validLen, Charsets.ISO_8859_1)
+                var deferredStart = -1
+                var matchIdx = 0
+
+                for (match in META_ASSET_REGEX.findAll(iso)) {
+                    if (matchIdx % CANCEL_CHECK_INTERVAL == 0 && isCancelled()) {
+                        return null
+                    }
+                    matchIdx++
+                    val mStart = match.range.first
+                    val mEnd = match.range.last + 1
+                    if (!eof && mEnd > commitEnd) {
+                        deferredStart = mStart
+                        break
+                    }
+                    val globalStart = globalOffset + mStart
+                    if (globalStart < lastConsumedGlobalEnd) {
+                        continue
+                    }
+
+                    val entry = match.groupValues[1]
+                    entryCount++
+                    lastConsumedGlobalEnd = globalOffset + mEnd
+
+                    val lower = entry.lowercase(Locale.ROOT)
+                    val first = firstByLower[lower]
+                    if (first == null) {
+                        firstByLower[lower] = entry
+                    } else if (first != entry) {
+                        val map = dupVariants ?: HashMap<String, LinkedHashSet<String>>().also { dupVariants = it }
+                        val set = map.getOrPut(lower) {
+                            LinkedHashSet<String>().apply { add(first) }
+                        }
+                        set.add(entry)
+                    }
+                }
+
+                if (eof) break
+
+                val carryFrom = if (deferredStart in 1 until commitEnd) {
+                    deferredStart
+                } else {
+                    commitEnd
+                }
+                carry = validLen - carryFrom
+                if (carry > 0) {
+                    System.arraycopy(buf, carryFrom, buf, 0, carry)
+                }
+                globalOffset += carryFrom
+            }
+
             val caseDuplicates = sortedMapOf<String, List<String>>()
-            for ((lower, variants) in byLower) {
+            dupVariants?.forEach { (lower, variants) ->
                 if (variants.size > 1) {
                     caseDuplicates[lower] = variants.sorted()
                 }
             }
             return MetaParseResult(
-                entryCount = entries.size,
-                uniquePaths = byLower.values.map { it.first() },
+                entryCount = entryCount,
+                uniquePaths = ArrayList(firstByLower.values),
                 caseDuplicates = caseDuplicates,
             )
+        }
+
+        private fun readUpTo(input: InputStream, buf: ByteArray, offset: Int, maxLen: Int): Pair<Int, Boolean> {
+            var total = 0
+            while (total < maxLen) {
+                val n = input.read(buf, offset + total, maxLen - total)
+                if (n < 0) {
+                    return total to true
+                }
+                if (n == 0) continue
+                total += n
+            }
+            return total to false
         }
 
         fun computeTablesSignature(activeCodeDir: File): String {

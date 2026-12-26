@@ -60,10 +60,15 @@ class ServerForegroundService : Service() {
                 val intentPin = intent?.getStringExtra(EXTRA_ADMIN_PIN)
                 val intentAdminPort = intent?.getIntExtra(EXTRA_ADMIN_PORT, -1)?.takeIf { it in 1..65535 }
                 val intentCdnPort = intent?.getIntExtra(EXTRA_CDN_PORT, -1)?.takeIf { it in 1..65535 }
+                val intentUseLocalCdn = if (intent != null && intent.hasExtra(EXTRA_USE_LOCAL_CDN)) {
+                    intent.getBooleanExtra(EXTRA_USE_LOCAL_CDN, true)
+                } else {
+                    null
+                }
                 startAsForeground()
                 acquireWakeLock()
                 executor.execute {
-                    bootPythonServer(intentPin, intentAdminPort, intentCdnPort)
+                    bootPythonServer(intentPin, intentAdminPort, intentCdnPort, intentUseLocalCdn)
                 }
                 return START_NOT_STICKY
             }
@@ -166,6 +171,7 @@ class ServerForegroundService : Service() {
         intentPin: String? = null,
         intentAdminPort: Int? = null,
         intentCdnPort: Int? = null,
+        intentUseLocalCdn: Boolean? = null,
     ) {
         if (isStopping) return
         val codeDir = File(filesDir, "server_code/active")
@@ -174,6 +180,7 @@ class ServerForegroundService : Service() {
         clearLastStartError(dataDir)
         val resolvedAdminPort = intentAdminPort ?: PortProbe.ADMIN_PORT
         val resolvedCdnPort = intentCdnPort ?: PortProbe.CDN_PORT
+        val resolvedUseLocalCdn = intentUseLocalCdn ?: LauncherPrefs(this).getUseLocalCdn()
 
         if (!File(codeDir, "offline_server.py").isFile) {
             val msg = "offline_server.py not found in ${codeDir.absolutePath}"
@@ -199,6 +206,7 @@ class ServerForegroundService : Service() {
                 pin,
                 resolvedAdminPort,
                 resolvedCdnPort,
+                resolvedUseLocalCdn,
             ).toString()
             appendServiceLog(dataDir, "STARTED: $resultJson")
             val failedPorts = buildList {
@@ -348,6 +356,7 @@ class ServerForegroundService : Service() {
         const val EXTRA_ADMIN_PIN = "dev.localbridge.launcher.extra.ADMIN_PIN"
         const val EXTRA_ADMIN_PORT = "dev.localbridge.launcher.extra.ADMIN_PORT"
         const val EXTRA_CDN_PORT = "dev.localbridge.launcher.extra.CDN_PORT"
+        const val EXTRA_USE_LOCAL_CDN = "dev.localbridge.launcher.extra.USE_LOCAL_CDN"
         const val LAST_START_ERROR_FILE = "last_start_error.txt"
         internal const val SERVICE_LOG_FILE = "launcher_service.log"
         internal const val MAX_SERVICE_LOG_BYTES = 256L * 1024L
@@ -404,6 +413,7 @@ class ServerForegroundService : Service() {
             adminPin: String? = null,
             adminPort: Int = PortProbe.ADMIN_PORT,
             cdnPort: Int = PortProbe.CDN_PORT,
+            useLocalCdn: Boolean = true,
         ) {
             val intent = Intent(context, ServerForegroundService::class.java).apply {
                 action = ACTION_START
@@ -412,6 +422,7 @@ class ServerForegroundService : Service() {
                 }
                 putExtra(EXTRA_ADMIN_PORT, adminPort)
                 putExtra(EXTRA_CDN_PORT, cdnPort)
+                putExtra(EXTRA_USE_LOCAL_CDN, useLocalCdn)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

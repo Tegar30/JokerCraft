@@ -11,5 +11,6 @@ interface IShizukuFileService {
     void abortWriteTarget() = 8;
     int forceStopGame(String packageName) = 9;
     byte[] listRelativeFilesGzip(String rootDir) = 10;
+    String readRecentCrashLogcat(int maxBytes) = 11;
     void destroy() = 16777114;
 }

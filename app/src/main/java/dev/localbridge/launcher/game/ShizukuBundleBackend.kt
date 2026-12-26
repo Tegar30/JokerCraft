@@ -41,7 +41,7 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
             .daemon(false)
             .processNameSuffix("shizuku_fs")
             .debuggable(false)
-            .version(3)
+            .version(4)
             .tag("localbridge_shizuku_fs")
     }
 
@@ -364,6 +364,26 @@ class ShizukuBundleBackend(context: Context) : BundleAccessBackend {
                 truncated = false,
                 error = "Failed to list game assets via Shizuku: ${sanitizeThrowableDetail(t)}",
             )
+        }
+    }
+
+    override fun readRecentCrashLogcat(maxBytes: Int): String {
+        if (checkStatus() != ShizukuStatus.READY) return ""
+        val svc = getOrBindService() ?: return ""
+        val cap = maxBytes.coerceIn(1024, 48 * 1024)
+        return try {
+            svc.readRecentCrashLogcat(cap).orEmpty()
+        } catch (e: RemoteException) {
+            invalidateRemoteService(svc)
+            ""
+        } catch (_: AbstractMethodError) {
+            invalidateRemoteService(svc)
+            ""
+        } catch (_: SecurityException) {
+            invalidateRemoteService(svc)
+            ""
+        } catch (_: Throwable) {
+            ""
         }
     }
 

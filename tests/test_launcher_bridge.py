@@ -213,5 +213,66 @@ class RunDataAuditTests(unittest.TestCase):
             self.assertEqual(data["timestamp_utc"], "2026-12-25T13:05:00Z")
 
 
+class StartEmbeddedServerEnvTests(unittest.TestCase):
+    def test_start_embedded_server_always_sets_ace_use_local_cdn(self) -> None:
+        import json
+        import tempfile
+
+        orig_env = {k: os.environ.get(k) for k in ("ACE_CODE_DIR", "ACE_DATA_DIR", "ACE_EMBEDDED", "ACE_USE_LOCAL_CDN")}
+        orig_sys_path = list(sys.path)
+        orig_offline_mod = sys.modules.get("offline_server")
+        orig_reg = launcher_bridge._register_android_jce_aes
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                code_dir = pathlib.Path(tmp) / "code"
+                data_dir = pathlib.Path(tmp) / "data"
+                code_dir.mkdir()
+                data_dir.mkdir()
+                (code_dir / "offline_server.py").write_text(
+                    "def start_server(**kwargs):\n"
+                    "    return {'cdn_port': kwargs.get('cdn_port')}\n",
+                    encoding="utf-8",
+                )
+                sys.modules.pop("offline_server", None)
+                launcher_bridge._register_android_jce_aes = lambda _mod, bridge_cls=None: "mock_jce"
+
+                os.environ["ACE_USE_LOCAL_CDN"] = "0"
+                res_default = json.loads(
+                    launcher_bridge.start_embedded_server(
+                        str(code_dir), str(data_dir), "123456", admin_port=18081, cdn_port=18082
+                    )
+                )
+                self.assertTrue(res_default["ok"])
+                self.assertEqual(os.environ.get("ACE_USE_LOCAL_CDN"), "1")
+
+                res_false = json.loads(
+                    launcher_bridge.start_embedded_server(
+                        str(code_dir), str(data_dir), "123456", admin_port=18081, cdn_port=18082, use_local_cdn=False
+                    )
+                )
+                self.assertTrue(res_false["ok"])
+                self.assertEqual(os.environ.get("ACE_USE_LOCAL_CDN"), "0")
+
+                res_none = json.loads(
+                    launcher_bridge.start_embedded_server(
+                        str(code_dir), str(data_dir), "123456", admin_port=18081, cdn_port=18082, use_local_cdn=None
+                    )
+                )
+                self.assertTrue(res_none["ok"])
+                self.assertEqual(os.environ.get("ACE_USE_LOCAL_CDN"), "1")
+        finally:
+            launcher_bridge._register_android_jce_aes = orig_reg
+            sys.path[:] = orig_sys_path
+            if orig_offline_mod is None:
+                sys.modules.pop("offline_server", None)
+            else:
+                sys.modules["offline_server"] = orig_offline_mod
+            for k, v in orig_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
 if __name__ == "__main__":
     unittest.main()
